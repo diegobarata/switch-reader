@@ -349,9 +349,37 @@ def _match_outline(marks: list[Bookmark], pages: list[Page], headings: list[Head
     return matches
 
 
+def _mark_verse(page: Page, body: float) -> None:
+    """Keep line breaks in runs of short italic lines with ragged right edges."""
+    run: list[Line] = []
+
+    def finish() -> None:
+        if len(run) >= 4 and max(l.box.x1 for l in run) - min(l.box.x1 for l in run) > body * 2:
+            for line in run:
+                line.verse = True
+        run.clear()
+
+    for line in page.lines:
+        italic = any(s.style & 2 for s in line.spans) and all(
+            s.style & 2 for s in line.spans if s.text.strip()
+        )
+        if not italic or line.margin or line.box.width > page.width * .56:
+            finish()
+            continue
+        if run and (line.column != run[-1].column or abs(line.size - run[-1].size) > .5
+                    or not body * .7 < line.baseline - run[-1].baseline < body * 1.8):
+            finish()
+        run.append(line)
+    finish()
+
+
 def _continues(previous: Line, line: Line, pages: list[Page], body: float, left: float) -> bool:
-    if previous.margin or line.margin or previous.column != line.column:
+    if previous.margin or line.margin or previous.tracked or line.tracked or previous.column != line.column:
         return False
+    if previous.verse or line.verse:
+        return previous.verse and line.verse and previous.page == line.page and (
+            0 < line.baseline - previous.baseline < body * 1.8
+        )
     if not previous.text or not line.text or abs(previous.size - line.size) > body * .18:
         return False
     if line.text.startswith(("—", "–", "•")):
@@ -371,6 +399,8 @@ def _continues(previous: Line, line: Line, pages: list[Page], body: float, left:
     # A continuing drop-cap wrap or hanging indent keeps the same x.
     indented = line.box.x0 > origin + body * .85 and line.box.x0 > previous.box.x0 + body * .6
     terminal = bool(_END_SENTENCE.search(previous.text))
+    if terminal and previous.box.x1 < edge - body * 2 and line.box.x0 > origin + body * .85:
+        return False
     if indented and (terminal or not same_block or previous.box.x1 < edge - body * 2):
         return False
     if line.page != previous.page:
@@ -487,6 +517,7 @@ def build_pdf_book(doc: pymupdf.Document, title: str, *, detect_chapters: bool,
         if page.number in contents_pages and not any(line.spans and not line.margin for line in page.lines):
             page.lines = [line for line in page.lines if not line.image]
         order_page(page, size)
+        _mark_verse(page, size)
         if restore_initials(doc, page, size, tesseract):
             missing_initial.append(page.number + 1)
 
@@ -530,7 +561,11 @@ def build_pdf_book(doc: pymupdf.Document, title: str, *, detect_chapters: bool,
 
     def flush() -> None:
         if paragraphs:
-            current.blocks.append(Block(f"<p>{render_paragraph(paragraphs, words)}</p>", tuple(paragraphs)))
+            if paragraphs[0].verse:
+                text = "<br/>".join(render_paragraph([line], words) for line in paragraphs)
+            else:
+                text = render_paragraph(paragraphs, words)
+            current.blocks.append(Block(f"<p>{text}</p>", tuple(paragraphs)))
             paragraphs.clear()
 
     def ensure_parent(mark_id: str | None) -> Section | None:

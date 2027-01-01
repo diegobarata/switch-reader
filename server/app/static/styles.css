@@ -749,6 +749,20 @@ textarea:focus {
   --reader-border: #ddd1b6;
 }
 
+.reader-shell[data-theme="paper-day"] {
+  --reader-bg: #efe7d4;
+  --reader-text: #3a352f;
+  --reader-muted: #756c5e;
+  --reader-border: #cfc3aa;
+}
+
+.reader-shell[data-theme="paper-night"] {
+  --reader-bg: #171512;
+  --reader-text: #c2b49a;
+  --reader-muted: #857a67;
+  --reader-border: #322d26;
+}
+
 .reader-toc {
   border-right: 1px solid var(--reader-border);
   overflow-y: auto;

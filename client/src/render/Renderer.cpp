@@ -4,6 +4,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <vector>
 
 namespace sr {
 
@@ -47,6 +48,7 @@ bool Renderer::init(const std::string& fontsDir) {
         return false;
     }
 
+    createPaperGrainTexture();
     recreateTarget();
     return target_ != nullptr;
 }
@@ -54,6 +56,10 @@ bool Renderer::init(const std::string& fontsDir) {
 void Renderer::shutdown() {
     clearCoverCache();
     atlas_.shutdown();
+    if (paperTex_) {
+        SDL_DestroyTexture(paperTex_);
+        paperTex_ = nullptr;
+    }
     if (target_) {
         SDL_DestroyTexture(target_);
         target_ = nullptr;
@@ -191,6 +197,67 @@ void Renderer::drawRect(const SDL_Rect& r, Color c) {
 void Renderer::drawLine(int x1, int y1, int x2, int y2, Color c) {
     SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, c.a);
     SDL_RenderDrawLine(renderer_, x1, y1, x2, y2);
+}
+
+void Renderer::createPaperGrainTexture() {
+    if (!renderer_) return;
+    constexpr int kTile = 256;
+    std::vector<uint32_t> pixels(static_cast<size_t>(kTile * kTile), 0);
+    uint32_t state = 0x9E3779B9U;
+    auto nextRand = [&state]() -> uint32_t {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return state;
+    };
+
+    for (int y = 0; y < kTile; ++y) {
+        uint32_t rowFiber = (nextRand() & 0x7U);
+        for (int x = 0; x < kTile; ++x) {
+            uint32_t r = nextRand();
+            // Subtle organic matte fiber grain (alpha 0..15)
+            uint8_t grain = static_cast<uint8_t>((r & 0x0BU) + (rowFiber >> 1));
+            bool lightSpeck = ((r >> 8) & 0x3U) == 0;
+            uint8_t rgb = lightSpeck ? 245 : 28;
+            // ABGR8888 layout (little-endian: R, G, B, A bytes -> uint32 0xAABBGGRR)
+            pixels[static_cast<size_t>(y * kTile + x)] =
+                (static_cast<uint32_t>(grain) << 24) |
+                (static_cast<uint32_t>(rgb) << 16) |
+                (static_cast<uint32_t>(rgb) << 8) |
+                static_cast<uint32_t>(rgb);
+        }
+    }
+
+    paperTex_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, kTile, kTile);
+    if (paperTex_) {
+        SDL_UpdateTexture(paperTex_, nullptr, pixels.data(), kTile * 4);
+        SDL_SetTextureBlendMode(paperTex_, SDL_BLENDMODE_BLEND);
+    }
+}
+
+void Renderer::drawPaperOverlay(bool isDarkTheme) {
+    if (!renderer_) return;
+    if (paperTex_) {
+        SDL_SetTextureAlphaMod(paperTex_, isDarkTheme ? 150 : 195);
+        constexpr int kTile = 256;
+        for (int y = 0; y < logicalH_; y += kTile) {
+            for (int x = 0; x < logicalW_; x += kTile) {
+                int w = std::min(kTile, logicalW_ - x);
+                int h = std::min(kTile, logicalH_ - y);
+                SDL_Rect src {0, 0, w, h};
+                SDL_Rect dst {x, y, w, h};
+                SDL_RenderCopy(renderer_, paperTex_, &src, &dst);
+            }
+        }
+    }
+
+    // Soft book-sheet edge shading (subtle page curvature feel)
+    const int steps = 10;
+    for (int i = 0; i < steps; ++i) {
+        uint8_t alpha = static_cast<uint8_t>((steps - i) * (isDarkTheme ? 3 : 2));
+        Color edgeCol = isDarkTheme ? Color{0, 0, 0, alpha} : Color{92, 76, 52, alpha};
+        drawRect({i, i, logicalW_ - i * 2, logicalH_ - i * 2}, edgeCol);
+    }
 }
 
 SDL_Texture* Renderer::loadCover(const std::string& path) {

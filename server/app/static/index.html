@@ -11,7 +11,7 @@
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">SR</div>
       <div>
-        <h1>Switch Reader</h1>
+        <h1>Switch Reader <small style="font-weight:400;opacity:0.7">v2.0</small></h1>
         <p class="subtitle">Biblioteca &amp; Conversor para Nintendo Switch OLED</p>
       </div>
     </div>
@@ -226,8 +226,10 @@
           <span id="previewAuthor" class="hint"></span>
         </div>
         <div class="reader-controls">
-          <div class="theme-pills" role="group" aria-label="Temas OLED">
-            <button class="theme-pill active" type="button" data-theme="charcoal" title="OLED Carvão">Carvão</button>
+          <div class="theme-pills" role="group" aria-label="Temas OLED e Papel">
+            <button class="theme-pill active" type="button" data-theme="paper-day" title="Modo Papel Dia">Papel Dia</button>
+            <button class="theme-pill" type="button" data-theme="paper-night" title="Modo Papel Noite">Papel Noite</button>
+            <button class="theme-pill" type="button" data-theme="charcoal" title="OLED Carvão">Carvão</button>
             <button class="theme-pill" type="button" data-theme="pure-black" title="OLED Preto Puro">OLED</button>
             <button class="theme-pill" type="button" data-theme="amber" title="Noturno Âmbar">Âmbar</button>
             <button class="theme-pill" type="button" data-theme="sepia" title="Sépia">Sépia</button>
@@ -242,7 +244,7 @@
         </div>
       </div>
 
-      <div class="reader-shell" id="readerShell" data-theme="charcoal">
+      <div class="reader-shell" id="readerShell" data-theme="paper-day">
         <aside class="reader-toc">
           <h4>Capítulos</h4>
           <ul id="previewTocList"></ul>

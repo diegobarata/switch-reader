@@ -40,6 +40,7 @@ public:
 private:
     enum class HudPanel {
         None,
+        Paper,
         Typography,
         Light,
         Toc,
@@ -63,6 +64,7 @@ private:
     void jumpTo(int chapterIdx, uint32_t cpOffset, Renderer& r, bool pushHistory = true);
     int hitTestWord(int lx, int ly) const;
     void createHighlightFromSelection(int colorId);
+    void applyPaperMode(PaperMode mode);
     void syncNow();
 
     IPlatform& platform_;

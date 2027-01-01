@@ -105,6 +105,19 @@ void ReaderView::persistProgress() {
     db_.saveProgress(book_.id, book_.chapterIdx, cp, pct, book_.progressUpdatedAt, true);
 }
 
+void ReaderView::applyPaperMode(PaperMode mode) {
+    config_.applyPaperPreset(mode);
+    if (mode != PaperMode::Manual) {
+        platform_.setAutoBrightness(false);
+        platform_.setHardwareBrightness(config_.brightness);
+        toastMsg_ = (mode == PaperMode::PaperDay)
+            ? "Modo Papel Dia ativado (brilho, luz azul e contraste calibrados)"
+            : "Modo Papel Noite ativado (baixa luz, zero azul e contraste macio)";
+        toastUntilMs_ = SDL_GetTicks() + 2600;
+    }
+    config_.save(platform_.dataDir() + "config.json");
+}
+
 void ReaderView::syncNow() {
     if (book_.isLocalOnly) return;
     if (book_.dirtyProgress) api_.enqueueSyncProgress(book_);
@@ -319,7 +332,8 @@ void ReaderView::onTouchMove(int lx, int ly, Renderer& r) {
         platform_.setHardwareBrightness(target);
         config_.brightness = target;
         config_.autoBrightness = false;
-        toastMsg_ = "Brilho: " + std::to_string(static_cast<int>(target * 100.0f)) + "%";
+        config_.paperMode = static_cast<int>(PaperMode::Manual);
+        toastMsg_ = "Brilho manual: " + std::to_string(static_cast<int>(target * 100.0f)) + "%";
         toastUntilMs_ = SDL_GetTicks() + 1200;
     }
 
@@ -417,6 +431,11 @@ void ReaderView::render(Renderer& r) {
 
     const LaidOutPage& page = pages_[static_cast<size_t>(pageIdx_)];
 
+    // 0. Matte paper fiber micro-grain & subtle page-sheet shading when enabled
+    if (config_.paperTexture) {
+        r.drawPaperOverlay(th.isDark);
+    }
+
     // 1. Horizontal rules
     for (const auto& rule : page.rules) {
         r.drawLine(rule.x1, rule.y, rule.x2, rule.y, th.border);
@@ -447,16 +466,21 @@ void ReaderView::render(Renderer& r) {
         r.drawRect({wr.x - 3, wr.y, wr.w + 6, wr.h}, th.accent);
     }
 
-    // 4. Draw text glyphs
+    // 4. Draw text glyphs with calibrated optical ink contrast
+    const Color inkColor = applyInkContrast(th.text, th.bg, config_.contrast);
     for (const auto& w : page.words) {
-        atlas.drawText(w.text, w.style, w.fontSize, w.rect.x, w.baselineY, th.text);
+        atlas.drawText(w.text, w.style, w.fontSize, w.rect.x, w.baselineY, inkColor);
     }
 
     // 5. Minimal low-opacity OLED-safe footer when HUD is hidden
     if (!hudVisible_ && config_.showHudFooter) {
-        Color subtle {th.muted.r, th.muted.g, th.muted.b, 110};
-        char info[128];
-        std::snprintf(info, sizeof(info), "Cap %d/%d  ·  Pág %d/%d  ·  %d%%  ·  Bat %d%%",
+        Color subtle {th.muted.r, th.muted.g, th.muted.b, 115};
+        const char* modePrefix = "";
+        if (config_.paperMode == static_cast<int>(PaperMode::PaperDay)) modePrefix = "Papel Dia  ·  ";
+        else if (config_.paperMode == static_cast<int>(PaperMode::PaperNight)) modePrefix = "Papel Noite  ·  ";
+        char info[160];
+        std::snprintf(info, sizeof(info), "%sCap %d/%d  ·  Pág %d/%d  ·  %d%%  ·  Bat %d%%",
+                      modePrefix,
                       book_.chapterIdx + 1, std::max(1, epub_.chapterCount()),
                       pageIdx_ + 1, static_cast<int>(pages_.size()),
                       static_cast<int>(book_.percent), platform_.getBatteryPercent());
@@ -491,30 +515,32 @@ void ReaderView::render(Renderer& r) {
         r.fillRect({0, 0, W, 62}, th.surface);
         r.drawLine(0, 62, W, 62, th.border);
 
-        SDL_Rect btnLib {16, 12, 120, 38};
+        SDL_Rect btnLib {12, 12, 98, 38};
         r.fillRect(btnLib, th.surfaceAlt);
         r.drawRect(btnLib, th.border);
-        atlas.drawTextClipped("< Biblioteca", FontStyle::SansBold, 15, btnLib.x + 12, btnLib.y + 10, btnLib.w - 16, th.text);
+        atlas.drawTextClipped("< Biblio.", FontStyle::SansBold, 14, btnLib.x + 10, btnLib.y + 10, btnLib.w - 14, th.text);
         hitBoxes_.push_back({btnLib, [this]() { closeBook(); if (onClose_) onClose_(); }});
 
-        atlas.drawTextClipped(book_.title, FontStyle::SansBold, 17, 152, 19, W - 520, th.text);
+        int titleMaxW = std::max(70, W - 510);
+        atlas.drawTextClipped(book_.title, FontStyle::SansBold, 16, 118, 20, titleMaxW, th.text);
 
-        auto addTopBtn = [&](int x, int w, const char* label, HudPanel target) {
+        auto addTopBtn = [&](int x, int w, const char* label, HudPanel target, bool highlightBorder = false) {
             SDL_Rect br {x, 12, w, 38};
             bool active = (panel_ == target);
             r.fillRect(br, active ? th.accent : th.surfaceAlt);
-            r.drawRect(br, th.border);
-            atlas.drawTextClipped(label, FontStyle::SansBold, 15, br.x + 12, br.y + 10, br.w - 16,
+            r.drawRect(br, (active || highlightBorder) ? th.accent : th.border);
+            atlas.drawTextClipped(label, FontStyle::SansBold, 14, br.x + 10, br.y + 10, br.w - 12,
                                   active ? Color{255, 255, 255, 255} : th.text);
             hitBoxes_.push_back({br, [this, target]() {
                 panel_ = (panel_ == target) ? HudPanel::None : target;
             }});
         };
 
-        addTopBtn(W - 356, 60, "Aa", HudPanel::Typography);
-        addTopBtn(W - 288, 66, "Luz", HudPanel::Light);
-        addTopBtn(W - 214, 96, "Sumário", HudPanel::Toc);
-        addTopBtn(W - 110, 94, "Grifos", HudPanel::Highlights);
+        addTopBtn(W - 380, 70, "Papel", HudPanel::Paper, config_.paperMode != 0);
+        addTopBtn(W - 304, 50, "Aa", HudPanel::Typography);
+        addTopBtn(W - 248, 56, "Luz", HudPanel::Light);
+        addTopBtn(W - 186, 88, "Sumário", HudPanel::Toc);
+        addTopBtn(W - 92,  80, "Grifos", HudPanel::Highlights);
 
         // Bottom scrubber bar
         r.fillRect({0, H - 72, W, 72}, th.surface);
@@ -545,38 +571,119 @@ void ReaderView::render(Renderer& r) {
                       pageIdx_ + 1, static_cast<int>(pages_.size()), static_cast<int>(book_.percent));
         atlas.drawTextClipped(scInfo, FontStyle::SansRegular, 13, scrub.x, H - 64, scrub.w, th.muted);
 
-        // Panel: Typography (Aa)
-        if (panel_ == HudPanel::Typography) {
-            SDL_Rect p {W - 390, 72, 370, 320};
+        // Panel: Paper Simulation v2.0 (Papel Dia / Papel Noite + Manual Fine-Tuning)
+        if (panel_ == HudPanel::Paper) {
+            SDL_Rect p {W - 392, 72, 376, 336};
             r.fillRect(p, th.surface);
             r.drawRect(p, th.border);
-            atlas.drawText("Tipografia & OLED", FontStyle::SansBold, 17, p.x + 18, p.y + 32, th.text);
+            atlas.drawText("Modo Papel 2.0 (E-Ink)", FontStyle::SansBold, 17, p.x + 18, p.y + 30, th.text);
+
+            std::string activeModeStr = "Status: Ajuste Manual";
+            if (config_.paperMode == static_cast<int>(PaperMode::PaperDay)) activeModeStr = "Status: Papel Dia (Automático)";
+            else if (config_.paperMode == static_cast<int>(PaperMode::PaperNight)) activeModeStr = "Status: Papel Noite (Automático)";
+            atlas.drawTextClipped(activeModeStr, FontStyle::SansRegular, 13, p.x + 18, p.y + 42, p.w - 36, th.muted);
+
+            SDL_Rect dayBtn {p.x + 18, p.y + 68, 162, 46};
+            SDL_Rect nightBtn {p.x + 194, p.y + 68, 164, 46};
+            bool isDay = (config_.paperMode == static_cast<int>(PaperMode::PaperDay));
+            bool isNight = (config_.paperMode == static_cast<int>(PaperMode::PaperNight));
+
+            r.fillRect(dayBtn, isDay ? th.accent : th.surfaceAlt);
+            r.drawRect(dayBtn, isDay ? th.accent : th.border);
+            atlas.drawTextClipped("Papel Dia", FontStyle::SansBold, 15, dayBtn.x + 42, dayBtn.y + 14, dayBtn.w - 46,
+                                  isDay ? Color{255, 255, 255, 255} : th.text);
+
+            r.fillRect(nightBtn, isNight ? th.accent : th.surfaceAlt);
+            r.drawRect(nightBtn, isNight ? th.accent : th.border);
+            atlas.drawTextClipped("Papel Noite", FontStyle::SansBold, 15, nightBtn.x + 36, nightBtn.y + 14, nightBtn.w - 40,
+                                  isNight ? Color{255, 255, 255, 255} : th.text);
+
+            hitBoxes_.push_back({dayBtn, [this]() { applyPaperMode(PaperMode::PaperDay); }});
+            hitBoxes_.push_back({nightBtn, [this]() { applyPaperMode(PaperMode::PaperNight); }});
+
+            // Contrast manual row
+            atlas.drawText("Contraste tinta: " + std::to_string(static_cast<int>(config_.contrast * 100.0f + 0.5f)) + "%",
+                           FontStyle::SansRegular, 15, p.x + 18, p.y + 152, th.muted);
+            SDL_Rect cDec {p.x + 226, p.y + 130, 60, 34};
+            SDL_Rect cInc {p.x + 296, p.y + 130, 60, 34};
+            r.fillRect(cDec, th.surfaceAlt); r.fillRect(cInc, th.surfaceAlt);
+            atlas.drawText("-", FontStyle::SansBold, 18, cDec.x + 25, cDec.y + 23, th.text);
+            atlas.drawText("+", FontStyle::SansBold, 18, cInc.x + 23, cInc.y + 23, th.text);
+            hitBoxes_.push_back({cDec, [this]() {
+                config_.contrast = std::max(0.75f, config_.contrast - 0.05f);
+                config_.paperMode = static_cast<int>(PaperMode::Manual);
+                config_.save(platform_.dataDir() + "config.json");
+            }});
+            hitBoxes_.push_back({cInc, [this]() {
+                config_.contrast = std::min(1.15f, config_.contrast + 0.05f);
+                config_.paperMode = static_cast<int>(PaperMode::Manual);
+                config_.save(platform_.dataDir() + "config.json");
+            }});
+
+            // Matte paper grain toggle
+            SDL_Rect grainBtn {p.x + 18, p.y + 180, 340, 38};
+            r.fillRect(grainBtn, config_.paperTexture ? th.accent : th.surfaceAlt);
+            r.drawRect(grainBtn, th.border);
+            atlas.drawTextClipped(config_.paperTexture ? "Textura e Fibra Fosca de Papel: ON" : "Textura e Fibra Fosca de Papel: OFF",
+                                  FontStyle::SansRegular, 14, grainBtn.x + 16, grainBtn.y + 10, grainBtn.w - 22,
+                                  config_.paperTexture ? Color{255, 255, 255, 255} : th.text);
+            hitBoxes_.push_back({grainBtn, [this]() {
+                config_.paperTexture = !config_.paperTexture;
+                config_.paperMode = static_cast<int>(PaperMode::Manual);
+                config_.save(platform_.dataDir() + "config.json");
+            }});
+
+            // Summary of active lighting parameters
+            char sumBuf[128];
+            std::snprintf(sumBuf, sizeof(sumBuf), "Luz: %d%%  ·  Luz Azul: -%d%%  ·  Dimmer: %d%%",
+                          static_cast<int>(config_.brightness * 100.0f + 0.5f),
+                          static_cast<int>(config_.warmFilter * 100.0f + 0.5f),
+                          static_cast<int>(config_.softwareDimmer * 100.0f + 0.5f));
+            atlas.drawTextClipped(sumBuf, FontStyle::SansRegular, 13, p.x + 18, p.y + 236, p.w - 36, th.muted);
+
+            SDL_Rect openLightBtn {p.x + 18, p.y + 276, 340, 38};
+            r.fillRect(openLightBtn, th.surfaceAlt);
+            r.drawRect(openLightBtn, th.border);
+            atlas.drawTextClipped("Ajuste Manual Completo de Luz >", FontStyle::SansBold, 14, openLightBtn.x + 42, openLightBtn.y + 10, openLightBtn.w - 50, th.text);
+            hitBoxes_.push_back({openLightBtn, [this]() { panel_ = HudPanel::Light; }});
+        }
+
+        // Panel: Typography (Aa)
+        if (panel_ == HudPanel::Typography) {
+            SDL_Rect p {W - 392, 72, 376, 366};
+            r.fillRect(p, th.surface);
+            r.drawRect(p, th.border);
+            atlas.drawText("Tipografia & Temas", FontStyle::SansBold, 17, p.x + 18, p.y + 32, th.text);
 
             // Font size
             atlas.drawText("Fonte: " + std::to_string(config_.fontSize) + "px", FontStyle::SansRegular, 15, p.x + 18, p.y + 72, th.muted);
-            SDL_Rect fDec {p.x + 190, p.y + 48, 72, 34};
-            SDL_Rect fInc {p.x + 276, p.y + 48, 72, 34};
+            SDL_Rect fDec {p.x + 194, p.y + 48, 72, 34};
+            SDL_Rect fInc {p.x + 280, p.y + 48, 72, 34};
             r.fillRect(fDec, th.surfaceAlt); r.fillRect(fInc, th.surfaceAlt);
             atlas.drawText("A-", FontStyle::SansBold, 16, fDec.x + 26, fDec.y + 23, th.text);
             atlas.drawText("A+", FontStyle::SansBold, 16, fInc.x + 24, fInc.y + 23, th.text);
             hitBoxes_.push_back({fDec, [this, &r]() { config_.fontSize = std::max(16, config_.fontSize - 2); relayout(r, true); config_.save(platform_.dataDir() + "config.json"); }});
             hitBoxes_.push_back({fInc, [this, &r]() { config_.fontSize = std::min(44, config_.fontSize + 2); relayout(r, true); config_.save(platform_.dataDir() + "config.json"); }});
 
-            // 4 OLED Themes
-            atlas.drawText("Tema OLED:", FontStyle::SansRegular, 15, p.x + 18, p.y + 116, th.muted);
-            for (int t = 0; t < 4; ++t) {
-                SDL_Rect tb {p.x + 18 + (t % 2) * 168, p.y + 128 + (t / 2) * 44, 158, 36};
+            // 6 Themes (OLED + Paper)
+            atlas.drawText("Paleta / Folha:", FontStyle::SansRegular, 15, p.x + 18, p.y + 114, th.muted);
+            for (int t = 0; t < kThemeCount; ++t) {
+                SDL_Rect tb {p.x + 18 + (t % 2) * 172, p.y + 126 + (t / 2) * 42, 162, 34};
                 bool sel = (config_.themeIndex == t);
                 r.fillRect(tb, sel ? th.accent : th.surfaceAlt);
                 r.drawRect(tb, th.border);
-                atlas.drawTextClipped(kThemes[t].name, FontStyle::SansRegular, 14, tb.x + 12, tb.y + 9, tb.w - 16,
+                atlas.drawTextClipped(kThemes[t].name, FontStyle::SansRegular, 14, tb.x + 12, tb.y + 8, tb.w - 16,
                                       sel ? Color{255, 255, 255, 255} : th.text);
-                hitBoxes_.push_back({tb, [this, t]() { config_.themeIndex = t; config_.save(platform_.dataDir() + "config.json"); }});
+                hitBoxes_.push_back({tb, [this, t]() {
+                    config_.themeIndex = t;
+                    config_.paperMode = static_cast<int>(PaperMode::Manual);
+                    config_.save(platform_.dataDir() + "config.json");
+                }});
             }
 
             // Columns & Rotation
-            SDL_Rect colBtn {p.x + 18, p.y + 226, 158, 38};
-            SDL_Rect rotBtn {p.x + 186, p.y + 226, 162, 38};
+            SDL_Rect colBtn {p.x + 18, p.y + 266, 162, 38};
+            SDL_Rect rotBtn {p.x + 190, p.y + 266, 164, 38};
             r.fillRect(colBtn, config_.twoColumns ? th.accent : th.surfaceAlt);
             r.fillRect(rotBtn, th.surfaceAlt);
             atlas.drawTextClipped(config_.twoColumns ? "2 Colunas: ON" : "1 Coluna", FontStyle::SansRegular, 14, colBtn.x + 14, colBtn.y + 10, colBtn.w - 16,
@@ -590,24 +697,24 @@ void ReaderView::render(Renderer& r) {
             }});
 
             // Footer toggle
-            SDL_Rect ftBtn {p.x + 18, p.y + 272, 330, 34};
+            SDL_Rect ftBtn {p.x + 18, p.y + 314, 336, 34};
             r.fillRect(ftBtn, th.surfaceAlt);
             atlas.drawTextClipped(config_.showHudFooter ? "Rodapé discreto: Ligado" : "Rodapé discreto: Oculto (Imersivo)",
                                   FontStyle::SansRegular, 14, ftBtn.x + 16, ftBtn.y + 8, ftBtn.w - 20, th.text);
             hitBoxes_.push_back({ftBtn, [this]() { config_.showHudFooter = !config_.showHudFooter; config_.save(platform_.dataDir() + "config.json"); }});
         }
 
-        // Panel: Light Control (Hardware lbl + Software Dimmer + Warm Filter)
+        // Panel: Light Control (Hardware lbl + Software Dimmer + Blue-Light + Contrast)
         if (panel_ == HudPanel::Light) {
-            SDL_Rect p {W - 390, 72, 370, 265};
+            SDL_Rect p {W - 392, 72, 376, 316};
             r.fillRect(p, th.surface);
             r.drawRect(p, th.border);
-            atlas.drawText("Controle de Luz (OLED)", FontStyle::SansBold, 17, p.x + 18, p.y + 32, th.text);
+            atlas.drawText("Iluminação & Luz Azul", FontStyle::SansBold, 17, p.x + 18, p.y + 30, th.text);
 
             auto addStepRow = [&](int y, const std::string& label, std::function<void()> dec, std::function<void()> inc) {
                 atlas.drawText(label, FontStyle::SansRegular, 15, p.x + 18, y + 22, th.muted);
-                SDL_Rect bd {p.x + 220, y, 58, 34};
-                SDL_Rect bi {p.x + 290, y, 58, 34};
+                SDL_Rect bd {p.x + 226, y, 58, 34};
+                SDL_Rect bi {p.x + 296, y, 58, 34};
                 r.fillRect(bd, th.surfaceAlt); r.fillRect(bi, th.surfaceAlt);
                 atlas.drawText("-", FontStyle::SansBold, 18, bd.x + 24, bd.y + 23, th.text);
                 atlas.drawText("+", FontStyle::SansBold, 18, bi.x + 22, bi.y + 23, th.text);
@@ -615,25 +722,30 @@ void ReaderView::render(Renderer& r) {
                 hitBoxes_.push_back({bi, std::move(inc)});
             };
 
-            addStepRow(p.y + 52, "Hardware: " + std::to_string(static_cast<int>(config_.brightness * 100)) + "%",
-                [this]() { config_.brightness = std::max(0.0f, config_.brightness - 0.1f); platform_.setHardwareBrightness(config_.brightness); config_.autoBrightness = false; config_.save(platform_.dataDir() + "config.json"); },
-                [this]() { config_.brightness = std::min(1.0f, config_.brightness + 0.1f); platform_.setHardwareBrightness(config_.brightness); config_.autoBrightness = false; config_.save(platform_.dataDir() + "config.json"); });
+            addStepRow(p.y + 48, "Potência Luz: " + std::to_string(static_cast<int>(config_.brightness * 100.0f + 0.5f)) + "%",
+                [this]() { config_.brightness = std::max(0.0f, config_.brightness - 0.08f); platform_.setHardwareBrightness(config_.brightness); config_.autoBrightness = false; config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); },
+                [this]() { config_.brightness = std::min(1.0f, config_.brightness + 0.08f); platform_.setHardwareBrightness(config_.brightness); config_.autoBrightness = false; config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); });
 
-            addStepRow(p.y + 100, "Dimmer extra: " + std::to_string(static_cast<int>(config_.softwareDimmer * 100)) + "%",
-                [this]() { config_.softwareDimmer = std::max(0.0f, config_.softwareDimmer - 0.1f); config_.save(platform_.dataDir() + "config.json"); },
-                [this]() { config_.softwareDimmer = std::min(0.65f, config_.softwareDimmer + 0.1f); config_.save(platform_.dataDir() + "config.json"); });
+            addStepRow(p.y + 94, "Dimmer Noturno: " + std::to_string(static_cast<int>(config_.softwareDimmer * 100.0f + 0.5f)) + "%",
+                [this]() { config_.softwareDimmer = std::max(0.0f, config_.softwareDimmer - 0.08f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); },
+                [this]() { config_.softwareDimmer = std::min(0.65f, config_.softwareDimmer + 0.08f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); });
 
-            addStepRow(p.y + 148, "Filtro quente: " + std::to_string(static_cast<int>(config_.warmFilter * 100)) + "%",
-                [this]() { config_.warmFilter = std::max(0.0f, config_.warmFilter - 0.1f); config_.save(platform_.dataDir() + "config.json"); },
-                [this]() { config_.warmFilter = std::min(0.50f, config_.warmFilter + 0.1f); config_.save(platform_.dataDir() + "config.json"); });
+            addStepRow(p.y + 140, "Corte Luz Azul: " + std::to_string(static_cast<int>(config_.warmFilter * 100.0f + 0.5f)) + "%",
+                [this]() { config_.warmFilter = std::max(0.0f, config_.warmFilter - 0.08f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); },
+                [this]() { config_.warmFilter = std::min(0.55f, config_.warmFilter + 0.08f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); });
 
-            SDL_Rect autoBtn {p.x + 18, p.y + 206, 330, 38};
+            addStepRow(p.y + 186, "Contraste: " + std::to_string(static_cast<int>(config_.contrast * 100.0f + 0.5f)) + "%",
+                [this]() { config_.contrast = std::max(0.75f, config_.contrast - 0.05f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); },
+                [this]() { config_.contrast = std::min(1.15f, config_.contrast + 0.05f); config_.paperMode = 0; config_.save(platform_.dataDir() + "config.json"); });
+
+            SDL_Rect autoBtn {p.x + 18, p.y + 242, 336, 38};
             r.fillRect(autoBtn, config_.autoBrightness ? th.accent : th.surfaceAlt);
             atlas.drawTextClipped(config_.autoBrightness ? "Brilho Automático (Sensor): ON" : "Brilho Automático (Sensor): OFF",
                                   FontStyle::SansRegular, 14, autoBtn.x + 18, autoBtn.y + 10, autoBtn.w - 24,
                                   config_.autoBrightness ? Color{255, 255, 255, 255} : th.text);
             hitBoxes_.push_back({autoBtn, [this]() {
                 config_.autoBrightness = !config_.autoBrightness;
+                config_.paperMode = 0;
                 platform_.setAutoBrightness(config_.autoBrightness);
                 config_.save(platform_.dataDir() + "config.json");
             }});

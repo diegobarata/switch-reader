@@ -174,38 +174,41 @@ void LibraryView::render(Renderer& r) {
     const int W = r.logicalWidth();
     const int H = r.logicalHeight();
 
-    // Header bar
-    r.fillRect({0, 0, W, 68}, th.surface);
-    r.drawLine(0, 68, W, 68, th.border);
-    atlas.drawText("Switch Reader", FontStyle::SansBold, 24, 28, 42, th.text);
+    const bool portrait = (W < 900);
+    const int headerH = portrait ? 116 : 68;
 
-    // Tabs
-    SDL_Rect tabLocal {240, 16, 175, 36};
-    SDL_Rect tabRemote {426, 16, 185, 36};
+    // Header bar
+    r.fillRect({0, 0, W, headerH}, th.surface);
+    r.drawLine(0, headerH, W, headerH, th.border);
+    atlas.drawText("Switch Reader 2.0", FontStyle::SansBold, 22, 24, 42, th.text);
+
+    // Tabs (second row in portrait so nothing overlaps at 720px width)
+    SDL_Rect tabLocal = portrait ? SDL_Rect{24, 66, (W - 60) / 2, 38} : SDL_Rect{248, 16, 175, 36};
+    SDL_Rect tabRemote = portrait ? SDL_Rect{36 + (W - 60) / 2, 66, (W - 60) / 2, 38} : SDL_Rect{434, 16, 185, 36};
     r.fillRect(tabLocal, !showRemoteTab_ ? th.accent : th.surfaceAlt);
     r.fillRect(tabRemote, showRemoteTab_ ? th.accent : th.surfaceAlt);
     Color tabLocalTxt = !showRemoteTab_ ? Color{255, 255, 255, 255} : th.text;
     Color tabRemoteTxt = showRemoteTab_ ? Color{255, 255, 255, 255} : th.text;
-    atlas.drawTextClipped("Meus Livros", FontStyle::SansBold, 17, tabLocal.x + 28, tabLocal.y + 8, tabLocal.w - 30, tabLocalTxt);
-    atlas.drawTextClipped("Catálogo Online", FontStyle::SansBold, 17, tabRemote.x + 22, tabRemote.y + 8, tabRemote.w - 24, tabRemoteTxt);
+    atlas.drawTextClipped("Meus Livros", FontStyle::SansBold, 16, tabLocal.x + 24, tabLocal.y + 9, tabLocal.w - 28, tabLocalTxt);
+    atlas.drawTextClipped("Catálogo Online", FontStyle::SansBold, 16, tabRemote.x + 20, tabRemote.y + 9, tabRemote.w - 24, tabRemoteTxt);
     hitBoxes_.push_back({tabLocal, [this]() { showRemoteTab_ = false; refresh(); }});
     hitBoxes_.push_back({tabRemote, [this]() { showRemoteTab_ = true; refresh(); api_.enqueueFetchCatalog(); statusMsg_ = "Sincronizando catálogo..."; }});
 
     // Right actions
-    SDL_Rect btnSync {W - 268, 16, 118, 36};
-    SDL_Rect btnCfg {W - 140, 16, 116, 36};
+    SDL_Rect btnSync {W - 264, 16, 118, 36};
+    SDL_Rect btnCfg {W - 136, 16, 114, 36};
     r.fillRect(btnSync, th.surfaceAlt);
     r.drawRect(btnSync, th.border);
     r.fillRect(btnCfg, th.surfaceAlt);
     r.drawRect(btnCfg, th.border);
     atlas.drawTextClipped("Sincronizar", FontStyle::SansRegular, 16, btnSync.x + 15, btnSync.y + 9, btnSync.w - 18, th.text);
-    atlas.drawTextClipped("Configurar", FontStyle::SansRegular, 16, btnCfg.x + 18, btnCfg.y + 9, btnCfg.w - 20, th.text);
+    atlas.drawTextClipped("Configurar", FontStyle::SansRegular, 16, btnCfg.x + 16, btnCfg.y + 9, btnCfg.w - 18, th.text);
     hitBoxes_.push_back({btnSync, [this]() { api_.enqueueFetchCatalog(); statusMsg_ = "Sincronizando catálogo..."; }});
     hitBoxes_.push_back({btnCfg, [this]() { if (onOpenSettings_) onOpenSettings_(); }});
 
     // Books grid
     const int padX = 28;
-    const int startY = 88;
+    const int startY = headerH + 20;
     const int cols = (W >= 1000) ? 4 : 2;
     const int gap = 18;
     const int cardW = (W - padX * 2 - gap * (cols - 1)) / cols;

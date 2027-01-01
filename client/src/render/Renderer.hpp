@@ -38,6 +38,7 @@ public:
     void fillRect(const SDL_Rect& r, Color c);
     void drawRect(const SDL_Rect& r, Color c);
     void drawLine(int x1, int y1, int x2, int y2, Color c);
+    void drawPaperOverlay(bool isDarkTheme);
 
     // Covers cache (decoded via stb_image)
     SDL_Texture* loadCover(const std::string& path);
@@ -48,10 +49,12 @@ public:
 
 private:
     void recreateTarget();
+    void createPaperGrainTexture();
 
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* target_ = nullptr;
+    SDL_Texture* paperTex_ = nullptr;
     GlyphAtlas atlas_;
 
     int rotation_ = 0;

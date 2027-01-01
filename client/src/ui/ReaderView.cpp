@@ -494,7 +494,7 @@ void ReaderView::render(Renderer& r) {
         SDL_Rect btnLib {16, 12, 120, 38};
         r.fillRect(btnLib, th.surfaceAlt);
         r.drawRect(btnLib, th.border);
-        atlas.drawTextClipped("← Biblioteca", FontStyle::SansBold, 15, btnLib.x + 12, btnLib.y + 10, btnLib.w - 16, th.text);
+        atlas.drawTextClipped("< Biblioteca", FontStyle::SansBold, 15, btnLib.x + 12, btnLib.y + 10, btnLib.w - 16, th.text);
         hitBoxes_.push_back({btnLib, [this]() { closeBook(); if (onClose_) onClose_(); }});
 
         atlas.drawTextClipped(book_.title, FontStyle::SansBold, 17, 152, 19, W - 520, th.text);
@@ -524,8 +524,8 @@ void ReaderView::render(Renderer& r) {
         SDL_Rect nextBtn {W - 130, H - 54, 110, 36};
         r.fillRect(prevBtn, th.surfaceAlt);
         r.fillRect(nextBtn, th.surfaceAlt);
-        atlas.drawTextClipped("← Cap.", FontStyle::SansRegular, 14, prevBtn.x + 26, prevBtn.y + 9, prevBtn.w - 30, th.text);
-        atlas.drawTextClipped("Cap. →", FontStyle::SansRegular, 14, nextBtn.x + 26, nextBtn.y + 9, nextBtn.w - 30, th.text);
+        atlas.drawTextClipped("< Cap.", FontStyle::SansRegular, 14, prevBtn.x + 26, prevBtn.y + 9, prevBtn.w - 30, th.text);
+        atlas.drawTextClipped("Cap. >", FontStyle::SansRegular, 14, nextBtn.x + 26, nextBtn.y + 9, nextBtn.w - 30, th.text);
         hitBoxes_.push_back({prevBtn, [this, &r]() { if (book_.chapterIdx > 0) loadChapter(book_.chapterIdx - 1, 0, r); }});
         hitBoxes_.push_back({nextBtn, [this, &r]() { if (book_.chapterIdx + 1 < epub_.chapterCount()) loadChapter(book_.chapterIdx + 1, 0, r); }});
 

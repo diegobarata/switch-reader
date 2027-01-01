@@ -33,6 +33,7 @@ if(IS_SWITCH)
         SQLITE_MAX_MMAP_SIZE=0
         SQLITE_OMIT_LOAD_EXTENSION=1
         SQLITE_TEMP_STORE=3
+        SQLITE_NO_SYNC=1
     )
     target_compile_options(sr_third_party PRIVATE -w)
 else()

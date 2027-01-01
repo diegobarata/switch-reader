@@ -5,6 +5,7 @@
 #define SQLITE_MAX_MMAP_SIZE 0
 #define SQLITE_OMIT_LOAD_EXTENSION 1
 #define SQLITE_TEMP_STORE 3
+#define SQLITE_NO_SYNC 1
 #endif
 /******************************************************************************
 ** This file is an amalgamation of many separate C source files from SQLite
@@ -45878,6 +45879,7 @@ static int unixSync(sqlite3_file *id, int flags){
   ** is set.  This is a one-time occurrence.  Many systems (examples: AIX)
   ** are unable to fsync a directory, so ignore errors on the fsync.
   */
+#ifndef __SWITCH__
   if( pFile->ctrlFlags & UNIXFILE_DIRSYNC ){
     int dirfd;
     OSTRACE(("DIRSYNC %s (have_fullfsync=%d fullsync=%d)\n", pFile->zPath,
@@ -45892,6 +45894,9 @@ static int unixSync(sqlite3_file *id, int flags){
     }
     pFile->ctrlFlags &= ~UNIXFILE_DIRSYNC;
   }
+#else
+  pFile->ctrlFlags &= ~UNIXFILE_DIRSYNC;
+#endif
   return rc;
 }
 
@@ -48968,6 +48973,12 @@ static int unixFullPathname(
   int nOut,                     /* Size of output buffer in bytes */
   char *zOut                    /* Output buffer */
 ){
+#ifdef __SWITCH__
+  if( zPath[0]=='/' || strstr(zPath, ":/")!=0 ){
+    sqlite3_snprintf(nOut, zOut, "%s", zPath);
+    return SQLITE_OK;
+  }
+#endif
   DbPath path;
   UNUSED_PARAMETER(pVfs);
   path.rc = 0;

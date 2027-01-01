@@ -34,8 +34,10 @@ private:
     IPlatform& platform_;
     ApiClient& api_;
     AppConfig& config_;
+    int selectedRow_ = 0;
     std::string statusMsg_;
     std::vector<HitBox> hitBoxes_;
+    std::vector<std::function<void()>> rowActions_;
     std::function<void()> onBack_;
 };
 

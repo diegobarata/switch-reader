@@ -21,7 +21,8 @@ bool App::init() {
     if (!renderer_.init(platform_->romfsDir() + "fonts/")) return false;
     renderer_.setRotation(config_.rotation);
 
-    if (!db_.open(platform_->dataDir() + "data/reader.db")) {
+    bool dbOpened = db_.open(platform_->dataDir() + "data/reader.db");
+    if (!dbOpened) {
         platform_->log("Falha ao abrir reader.db");
     }
 
@@ -59,6 +60,9 @@ bool App::init() {
 
     library_->scanLocalBooks();
     library_->refresh();
+    if (!dbOpened) {
+        library_->setStatus("Erro ao abrir banco local no SD (reader.db).");
+    }
 
     // Open first available game controller (Joy-Con / Pro Controller)
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {

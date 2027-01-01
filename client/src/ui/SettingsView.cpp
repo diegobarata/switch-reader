@@ -16,6 +16,18 @@ SettingsView::SettingsView(IPlatform& platform, ApiClient& api, AppConfig& confi
 void SettingsView::onButton(LogicalButton btn) {
     if (btn == LogicalButton::Back || btn == LogicalButton::Exit) {
         if (onBack_) onBack_();
+        return;
+    }
+    const int n = static_cast<int>(rowActions_.size());
+    if (n <= 0) return;
+    if (btn == LogicalButton::Down) {
+        selectedRow_ = (selectedRow_ + 1) % n;
+    } else if (btn == LogicalButton::Up) {
+        selectedRow_ = (selectedRow_ - 1 + n) % n;
+    } else if (btn == LogicalButton::Confirm) {
+        if (selectedRow_ >= 0 && selectedRow_ < n && rowActions_[static_cast<size_t>(selectedRow_)]) {
+            rowActions_[static_cast<size_t>(selectedRow_)]();
+        }
     }
 }
 
@@ -31,6 +43,7 @@ void SettingsView::onTap(int lx, int ly) {
 
 void SettingsView::render(Renderer& r) {
     hitBoxes_.clear();
+    rowActions_.clear();
     const OledTheme& th = getTheme(config_.themeIndex);
     auto& atlas = r.atlas();
     const int W = r.logicalWidth();
@@ -42,30 +55,42 @@ void SettingsView::render(Renderer& r) {
     SDL_Rect backBtn {24, 15, 118, 38};
     r.fillRect(backBtn, th.surfaceAlt);
     r.drawRect(backBtn, th.border);
-    atlas.drawTextClipped("← Voltar", FontStyle::SansBold, 16, backBtn.x + 18, backBtn.y + 10, backBtn.w - 20, th.text);
+    atlas.drawTextClipped("< Voltar", FontStyle::SansBold, 16, backBtn.x + 18, backBtn.y + 10, backBtn.w - 20, th.text);
     hitBoxes_.push_back({backBtn, [this]() { if (onBack_) onBack_(); }});
 
     atlas.drawText("Configurações", FontStyle::SansBold, 22, 164, 42, th.text);
 
     int y = 96;
+    int rowIdx = 0;
     const int cardW = W - 64;
     auto drawRow = [&](const std::string& title, const std::string& value, const std::string& btnLabel, std::function<void()> cb) {
+        bool selected = (rowIdx == selectedRow_);
         SDL_Rect row {32, y, cardW, 70};
         r.fillRect(row, th.surface);
-        r.drawRect(row, th.border);
+        r.drawRect(row, selected ? th.accent : th.border);
+        if (selected) {
+            r.drawRect({row.x + 1, row.y + 1, row.w - 2, row.h - 2}, th.accent);
+        }
         atlas.drawTextClipped(title, FontStyle::SansBold, 16, row.x + 20, row.y + 12, row.w - 230, th.text);
         atlas.drawTextClipped(value, FontStyle::SansRegular, 14, row.x + 20, row.y + 38, row.w - 230, th.muted);
         SDL_Rect btn {row.x + row.w - 196, row.y + 16, 176, 38};
-        r.fillRect(btn, th.surfaceAlt);
+        r.fillRect(btn, selected ? th.accent : th.surfaceAlt);
         r.drawRect(btn, th.border);
-        atlas.drawTextClipped(btnLabel, FontStyle::SansBold, 15, btn.x + 16, btn.y + 10, btn.w - 24, th.text);
-        hitBoxes_.push_back({btn, std::move(cb)});
+        atlas.drawTextClipped(btnLabel, FontStyle::SansBold, 15, btn.x + 16, btn.y + 10, btn.w - 24,
+                              selected ? Color{255, 255, 255, 255} : th.text);
+        int capturedIdx = rowIdx;
+        hitBoxes_.push_back({row, [this, capturedIdx, cb]() {
+            selectedRow_ = capturedIdx;
+            cb();
+        }});
+        rowActions_.push_back(std::move(cb));
         y += 82;
+        ++rowIdx;
     };
 
     drawRow("URL do Servidor", config_.serverUrl, "Editar URL", [this]() {
         std::string out;
-        if (platform_.promptText("Servidor Switch Reader", "Ex.: http://192.168.0.10:8080 ou https://...", config_.serverUrl, out, false, 200)) {
+        if (platform_.promptText("Servidor Switch Reader", "Ex.: http://192.168.1.8:8080 ou https://...", config_.serverUrl, out, false, 200)) {
             config_.serverUrl = out;
             config_.save(platform_.dataDir() + "config.json");
             api_.configure(config_.serverUrl, config_.apiKey);
@@ -84,7 +109,7 @@ void SettingsView::render(Renderer& r) {
         }
     });
 
-    drawRow("Conexão com Servidor", statusMsg_.empty() ? "Toque para testar /api/v1/health" : statusMsg_, "Testar agora", [this]() {
+    drawRow("Conexão com Servidor", statusMsg_.empty() ? "Toque ou aperte A para testar /api/v1/health" : statusMsg_, "Testar agora", [this]() {
         api_.enqueueHealthCheck();
         statusMsg_ = "Testando conexão...";
     });
@@ -113,7 +138,7 @@ void SettingsView::render(Renderer& r) {
         statusMsg_ = "Cache de capas limpo.";
     });
 
-    atlas.drawTextClipped("B: Voltar à Biblioteca", FontStyle::SansRegular, 14, 32, H - 34, W - 64, th.muted);
+    atlas.drawTextClipped("D-Pad + A: Selecionar   ·   B: Voltar à Biblioteca", FontStyle::SansRegular, 14, 32, H - 34, W - 64, th.muted);
 }
 
 } // namespace sr

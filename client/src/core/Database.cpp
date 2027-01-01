@@ -25,7 +25,7 @@ bool Database::open(const std::string& dbPath) {
         close();
         return false;
     }
-    const char* pragmaMode = "PRAGMA journal_mode = TRUNCATE; PRAGMA foreign_keys = ON;";
+    const char* pragmaMode = "PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;";
 #else
     if (sqlite3_open(dbPath.c_str(), &db_) != SQLITE_OK) {
         close();

@@ -16,8 +16,9 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <span id="lanUrlBadge" class="status-badge hidden" title="Endereço para colocar no Switch"></span>
       <span id="statusBadge" class="status-badge status-checking">Verificando...</span>
-      <button id="btnApiKey" class="btn btn-ghost" type="button">Chave API</button>
+      <button id="btnApiKey" class="btn btn-ghost" type="button">Senha</button>
     </div>
   </header>
 
@@ -47,10 +48,10 @@
   </nav>
 
   <main class="container">
-    <!-- Banner caso API Key não esteja configurada -->
+    <!-- Banner caso Senha não esteja configurada -->
     <div id="authNotice" class="notice hidden">
-      <span>Configure a <strong>Chave API</strong> do servidor para carregar sua biblioteca e enviar arquivos.</span>
-      <button id="btnAuthNoticeOpen" class="btn btn-primary btn-sm" type="button">Configurar chave</button>
+      <span>Digite a <strong>Senha</strong> que você definiu localmente no servidor para acessar sua biblioteca.</span>
+      <button id="btnAuthNoticeOpen" class="btn btn-primary btn-sm" type="button">Informar senha</button>
     </div>
 
     <!-- ABA 1: Biblioteca & Upload EPUB -->
@@ -165,22 +166,23 @@
     </section>
   </main>
 
-  <!-- Modal: Chave API -->
+  <!-- Modal: Senha do Servidor -->
   <div id="apiKeyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="apiKeyModalTitle">
     <div class="modal-backdrop" data-close="apiKeyModal"></div>
     <div class="modal-dialog modal-sm">
       <div class="modal-header">
-        <h3 id="apiKeyModalTitle">Configurar Chave API</h3>
+        <h3 id="apiKeyModalTitle">Senha do Servidor</h3>
         <button class="icon-btn" type="button" data-close="apiKeyModal" aria-label="Fechar">✕</button>
       </div>
       <div class="modal-body">
         <p class="hint">
-          Informe a mesma <code>SWITCH_READER_API_KEY</code> configurada no servidor (ou salva em
-          <code>server/data/.api_key</code> na primeira execução local).
+          Digite a mesma senha fixa que você configurou localmente em <code>server/.env</code>
+          (pelo <code>iniciar-servidor.bat</code> ou <code>trocar-senha.bat</code>).
         </p>
+        <p id="switchConnectHint" class="hint mt-12"></p>
         <label class="mt-12">
-          API Key
-          <input id="apiKeyInput" type="password" placeholder="Cole sua chave aqui">
+          Sua Senha
+          <input id="apiKeyInput" type="password" placeholder="Digite sua senha fixa">
         </label>
       </div>
       <div class="modal-footer">

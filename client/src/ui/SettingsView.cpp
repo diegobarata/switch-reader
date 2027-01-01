@@ -98,14 +98,16 @@ void SettingsView::render(Renderer& r) {
         }
     });
 
-    std::string maskedKey = config_.apiKey.empty() ? "(não configurada)" : std::string(std::min<size_t>(config_.apiKey.size(), 20), '*');
-    drawRow("Chave API (Bearer Token)", maskedKey, "Editar Chave", [this]() {
+    std::string maskedKey = config_.apiKey.empty()
+        ? "(não configurada)"
+        : ("Salva no Switch (" + std::string(std::min<size_t>(config_.apiKey.size(), 12), '*') + ")");
+    drawRow("Senha do Servidor", maskedKey, "Digitar Senha", [this]() {
         std::string out;
-        if (platform_.promptText("Chave API", "Informe SWITCH_READER_API_KEY", config_.apiKey, out, true, 128)) {
+        if (platform_.promptText("Senha do Servidor", "Digite sua senha fixa configurada no PC", config_.apiKey, out, true, 128)) {
             config_.apiKey = out;
             config_.save(platform_.dataDir() + "config.json");
             api_.configure(config_.serverUrl, config_.apiKey);
-            statusMsg_ = "Chave API salva.";
+            statusMsg_ = "Senha salva no Switch!";
         }
     });
 

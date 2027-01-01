@@ -70,7 +70,7 @@
     const resp = await fetch(url, Object.assign({}, options, { headers }));
     if (resp.status === 401) {
       $("authNotice").classList.remove("hidden");
-      throw new Error("API key inválida ou ausente.");
+      throw new Error("Senha incorreta ou não informada. Clique em 'Senha' no topo.");
     }
     if (!resp.ok) {
       let detail = `Erro HTTP ${resp.status}`;
@@ -147,11 +147,21 @@
   // ------------------------------------------------------------------
   async function checkHealth() {
     const badge = $("statusBadge");
+    const lanBadge = $("lanUrlBadge");
+    const switchHint = $("switchConnectHint");
     try {
       const resp = await fetch("/api/v1/health");
       if (!resp.ok) throw new Error("offline");
+      const data = await resp.json();
       badge.textContent = "Servidor online";
       badge.className = "status-badge ok";
+      if (data.lan_url) {
+        lanBadge.textContent = `No Switch: ${data.lan_url}`;
+        lanBadge.classList.remove("hidden");
+        if (switchHint) {
+          switchHint.innerHTML = `No Switch, configure URL: <code>${escapeHtml(data.lan_url)}</code> e esta mesma senha (uma única vez).`;
+        }
+      }
     } catch (_err) {
       badge.textContent = "Offline";
       badge.className = "status-badge err";

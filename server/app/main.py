@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .auth import require_api_key, require_api_key_or_query
-from .config import Settings, load_settings
+from .config import Settings, detect_lan_ip, load_settings
 from .converter import ConversionOptions, convert_to_epub
 from .db import cleanup_expired_conversions, get_conn, init_db, parse_iso_utc, utc_now_iso
 from .epub_meta import get_epub_chapter_preview, parse_epub_metadata
@@ -231,10 +231,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     # ------------------------------------------------------------------
     @app.get("/api/v1/health")
     def health() -> dict[str, Any]:
+        lan_ip = detect_lan_ip()
         return {
             "status": "ok",
             "service": "switch-reader-server",
             "version": "1.0.0",
+            "lan_url": f"http://{lan_ip}:{settings.port}",
             "timestamp": utc_now_iso(),
         }
 

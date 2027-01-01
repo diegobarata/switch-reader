@@ -20,15 +20,26 @@ Database::~Database() {
 
 bool Database::open(const std::string& dbPath) {
     close();
+#ifdef __SWITCH__
+    if (sqlite3_open_v2(dbPath.c_str(), &db_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, "unix-none") != SQLITE_OK) {
+        close();
+        return false;
+    }
+    const char* pragmaMode = "PRAGMA journal_mode = TRUNCATE; PRAGMA foreign_keys = ON;";
+#else
     if (sqlite3_open(dbPath.c_str(), &db_) != SQLITE_OK) {
         close();
         return false;
     }
+    const char* pragmaMode = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
+#endif
+
+    char* pragmaErr = nullptr;
+    if (sqlite3_exec(db_, pragmaMode, nullptr, nullptr, &pragmaErr) != SQLITE_OK) {
+        if (pragmaErr) sqlite3_free(pragmaErr);
+    }
 
     const char* schema = R"SQL(
-        PRAGMA journal_mode = WAL;
-        PRAGMA foreign_keys = ON;
-
         CREATE TABLE IF NOT EXISTS books (
             id                  TEXT PRIMARY KEY,
             title               TEXT NOT NULL,

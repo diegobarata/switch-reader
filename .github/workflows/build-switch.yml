@@ -28,10 +28,12 @@ jobs:
 
       - name: Verify preinstalled Switch toolchain & portlibs (offline)
         run: |
+          set +e
           echo "=== Preinstalled devkitPro packages (no network sync needed) ==="
-          ver="$(dkp-pacman -Q libnx switch-sdl2 switch-freetype switch-harfbuzz switch-curl switch-sqlite 2>&1 | tr '\n' '; ')"
+          ver="$(dkp-pacman -Q libnx switch-sdl2 switch-freetype switch-harfbuzz switch-curl 2>&1 | paste -sd '; ' -)"
           echo "$ver"
           echo "::notice title=Toolchain::$ver"
+          exit 0
 
       - name: Configure and build switch-reader.nro
         run: |

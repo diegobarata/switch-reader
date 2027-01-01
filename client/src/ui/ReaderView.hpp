@@ -35,6 +35,7 @@ public:
     void onTick(uint32_t nowMs, Renderer& r);
 
     void render(Renderer& r);
+    void refreshHighlights(const std::string& bookId);
     void setOnCloseToLibrary(std::function<void()> cb) { onClose_ = std::move(cb); }
 
 private:
@@ -64,6 +65,7 @@ private:
     void jumpTo(int chapterIdx, uint32_t cpOffset, Renderer& r, bool pushHistory = true);
     int hitTestWord(int lx, int ly) const;
     void createHighlightFromSelection(int colorId);
+    void removeHighlight(const std::string& uuid);
     void applyPaperMode(PaperMode mode);
     void syncNow();
 
@@ -77,6 +79,7 @@ private:
     ChapterContent chapter_;
     std::vector<LaidOutPage> pages_;
     std::vector<HighlightRecord> chapterHighlights_;
+    int selectedHighlight_ = 0;
     int pageIdx_ = 0;
 
     bool hudVisible_ = false;

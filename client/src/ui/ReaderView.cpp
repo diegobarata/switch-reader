@@ -23,12 +23,14 @@ bool ReaderView::openBook(const BookRecord& book, Renderer& r) {
     book_.chapterCount = epub_.chapterCount();
     hudVisible_ = false;
     panel_ = HudPanel::None;
+    selectedHighlight_ = 0;
     selectionActive_ = false;
     cursorMode_ = false;
     while (!backStack_.empty()) backStack_.pop();
 
     int startChap = std::clamp(book.chapterIdx, 0, std::max(0, epub_.chapterCount() - 1));
     loadChapter(startChap, book.charOffset, r);
+    if (!book_.isLocalOnly) api_.enqueueSyncHighlights(book_.id, db_.listPendingHighlights(book_.id));
     return true;
 }
 
@@ -123,6 +125,23 @@ void ReaderView::syncNow() {
     if (book_.dirtyProgress) api_.enqueueSyncProgress(book_);
     auto pending = db_.listPendingHighlights(book_.id);
     if (!pending.empty()) api_.enqueueSyncHighlights(book_.id, pending);
+}
+
+void ReaderView::refreshHighlights(const std::string& bookId) {
+    if (epub_.isOpen() && book_.id == bookId) {
+        chapterHighlights_ = db_.listHighlights(book_.id, book_.chapterIdx);
+    }
+}
+
+void ReaderView::removeHighlight(const std::string& uuid) {
+    if (db_.softDeleteHighlight(uuid, Database::utcNowIso())) {
+        refreshHighlights(book_.id);
+        if (!book_.isLocalOnly) api_.enqueueSyncHighlights(book_.id, db_.listPendingHighlights(book_.id));
+        toastMsg_ = "Grifo removido.";
+    } else {
+        toastMsg_ = "Falha ao remover o grifo.";
+    }
+    toastUntilMs_ = SDL_GetTicks() + 2200;
 }
 
 void ReaderView::nextPage(Renderer& r) {
@@ -256,6 +275,31 @@ void ReaderView::onButton(LogicalButton btn, Renderer& r) {
     if (btn == LogicalButton::QuickDrawer) {
         hudVisible_ = true;
         panel_ = (panel_ == HudPanel::Toc) ? HudPanel::Highlights : HudPanel::Toc;
+        selectionActive_ = false;
+        cursorMode_ = false;
+        return;
+    }
+
+    if (panel_ == HudPanel::Highlights &&
+        (btn == LogicalButton::Up || btn == LogicalButton::Down ||
+         btn == LogicalButton::Confirm || btn == LogicalButton::HighlightMode)) {
+        const auto highlights = db_.listHighlights(book_.id);
+        if (!highlights.empty()) {
+            const int last = static_cast<int>(highlights.size()) - 1;
+            selectedHighlight_ = std::clamp(selectedHighlight_, 0, last);
+            if (btn == LogicalButton::Up) {
+                selectedHighlight_ = std::max(0, selectedHighlight_ - 1);
+            } else if (btn == LogicalButton::Down) {
+                selectedHighlight_ = std::min(last, selectedHighlight_ + 1);
+            } else if (btn == LogicalButton::HighlightMode) {
+                removeHighlight(highlights[selectedHighlight_].uuid);
+            } else {
+                const auto& highlight = highlights[selectedHighlight_];
+                jumpTo(highlight.chapterIdx, highlight.startChar, r);
+                panel_ = HudPanel::None;
+                hudVisible_ = false;
+            }
+        }
         return;
     }
 
@@ -533,6 +577,10 @@ void ReaderView::render(Renderer& r) {
                                   active ? Color{255, 255, 255, 255} : th.text);
             hitBoxes_.push_back({br, [this, target]() {
                 panel_ = (panel_ == target) ? HudPanel::None : target;
+                if (panel_ == HudPanel::Highlights) {
+                    selectionActive_ = false;
+                    cursorMode_ = false;
+                }
             }});
         };
 
@@ -785,32 +833,52 @@ void ReaderView::render(Renderer& r) {
             if (allHl.empty()) {
                 atlas.drawTextClipped("Toque longo (ou X) para grifar.", FontStyle::SansRegular, 14, p.x + 18, y + 14, p.w - 36, th.muted);
             } else {
-                for (const auto& hl : allHl) {
-                    if (y + 58 > p.y + p.h - 10) break;
+                const int visibleRows = std::max(1, (p.h - 96) / 58);
+                const int last = static_cast<int>(allHl.size()) - 1;
+                selectedHighlight_ = std::clamp(selectedHighlight_, 0, last);
+                const int first = selectedHighlight_ / visibleRows * visibleRows;
+                const int end = std::min(first + visibleRows, last + 1);
+                for (int i = first; i < end; ++i) {
+                    const auto& hl = allHl[i];
                     SDL_Rect row {p.x + 12, y, p.w - 24, 52};
                     r.fillRect(row, th.surfaceAlt);
+                    if (i == selectedHighlight_) r.drawRect(row, th.accent);
                     Color stripe = th.highlights[std::clamp(hl.colorId, 0, 3)];
                     stripe.a = 255;
                     r.fillRect({row.x, row.y, 5, row.h}, stripe);
-                    atlas.drawTextClipped(hl.quoteText, FontStyle::SansRegular, 13, row.x + 12, row.y + 6, row.w - 60, th.text);
+                    atlas.drawTextClipped(hl.quoteText, FontStyle::SansRegular, 13, row.x + 12, row.y + 6, row.w - 116, th.text);
                     std::string sub = "Cap " + std::to_string(hl.chapterIdx + 1);
                     if (!hl.note.empty()) sub += " · " + hl.note;
-                    atlas.drawTextClipped(sub, FontStyle::SansRegular, 12, row.x + 12, row.y + 28, row.w - 60, th.muted);
+                    atlas.drawTextClipped(sub, FontStyle::SansRegular, 12, row.x + 12, row.y + 28, row.w - 116, th.muted);
 
-                    SDL_Rect delBtn {row.x + row.w - 42, row.y + 10, 32, 32};
+                    SDL_Rect delBtn {row.x + row.w - 100, row.y + 10, 90, 32};
                     r.drawRect(delBtn, th.border);
-                    atlas.drawText("×", FontStyle::SansBold, 16, delBtn.x + 10, delBtn.y + 22, Color{224, 90, 101, 255});
-                    hitBoxes_.push_back({delBtn, [this, hl]() {
-                        db_.softDeleteHighlight(hl.uuid, Database::utcNowIso());
-                        chapterHighlights_ = db_.listHighlights(book_.id, book_.chapterIdx, false);
+                    atlas.drawTextClipped("Desgrifar", FontStyle::SansBold, 13,
+                                          delBtn.x + 9, delBtn.y + 8, delBtn.w - 18, th.text);
+                    hitBoxes_.push_back({delBtn, [this, i, uuid = hl.uuid]() {
+                        selectedHighlight_ = i;
+                        removeHighlight(uuid);
                     }});
-                    hitBoxes_.push_back({{row.x, row.y, row.w - 46, row.h}, [this, hl, &r]() {
+                    hitBoxes_.push_back({{row.x, row.y, row.w - 100, row.h}, [this, hl, &r]() {
                         jumpTo(hl.chapterIdx, hl.startChar, r);
                         panel_ = HudPanel::None;
                         hudVisible_ = false;
                     }});
                     y += 58;
                 }
+
+                const int controlsY = p.y + p.h - 40;
+                atlas.drawTextClipped("A: Ir ao trecho   X: Desgrifar", FontStyle::SansRegular, 13,
+                                      p.x + 18, controlsY + 7, p.w - 114, th.muted);
+                auto addPageButton = [&](int x, const char* label, int target) {
+                    const SDL_Rect button {x, controlsY, 34, 28};
+                    r.drawRect(button, th.border);
+                    atlas.drawTextClipped(label, FontStyle::SansBold, 14,
+                                          button.x + 11, button.y + 6, button.w - 16, th.text);
+                    hitBoxes_.push_back({button, [this, target]() { selectedHighlight_ = target; }});
+                };
+                if (first > 0) addPageButton(p.x + p.w - 88, "<", first - 1);
+                if (end <= last) addPageButton(p.x + p.w - 48, ">", end);
             }
         }
     }

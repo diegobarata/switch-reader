@@ -139,6 +139,7 @@ python -m venv .venv
 | **Girar tela (`0°` / `90°` / `270°`)** | Menu central → **`Aa`** → **`Girar`** | **`R3`** (pressionar o analógico direito) |
 | **Grifar trecho (4 cores)** | **Toque longo (~0,4s)** na palavra → arraste ou toque na palavra final → escolha a cor | **`X`** (ativa cursor) → `D-Pad` move → `A` marca início → `D-Pad` expande → `A` salva |
 | **Sumário (TOC) e Lista de Grifos** | Menu central → **`Sumário`** ou **`Grifos`** | **`-`** (alterna gaveta de Sumário e Grifos) |
+| **Desgrifar trecho** | **`Grifos`** → **`Desgrifar`** ao lado do trecho | **`-`** até abrir **Grifos** → `D-Pad ↑/↓` para selecionar → **`X`** para desgrifar |
 | **Barra rápida de páginas (*Scrubber*)** | Menu central → toque na barra inferior | — |
 | **Voltar posição (após pular capítulo/grifo)** | — | **`B`** (fecha painéis ou retorna à página anterior ao salto) |
 | **Voltar para a Biblioteca** | Menu central → **`< Biblio.`** | **`+`** (ou `B` quando nenhum painel estiver aberto) |
@@ -149,7 +150,7 @@ python -m venv .venv
 |---|---|---|
 | **Alternar `Meus Livros` / `Catálogo Online`** | Toque nas abas no topo | `L` / `R` |
 | **Ler livro (ou Baixar do servidor)** | Toque no card do livro | `D-Pad` para escolher + **`A`** |
-| **Remover download do SD** *(mantém grifos/progresso)* | — | **`X`** sobre o livro selecionado |
+| **Excluir EPUB do SD** *(mantém grifos/progresso)* | **`Excluir`** no livro → confirmar | **`X`** sobre o livro selecionado → **`A`** para confirmar ou **`B`** para cancelar |
 | **Sincronizar catálogo** | Botão **`Sincronizar`** | **`-`** |
 | **Abrir Configurações** | Botão **`Configurar`** | **`Y`** (use `D-Pad ↑/↓ + A` ou toque) |
 | **Fechar o aplicativo** | — | **`+`** na tela da Biblioteca |

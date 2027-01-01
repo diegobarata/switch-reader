@@ -6,6 +6,7 @@
 #include <SDL2/SDL.h>
 #include <functional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace sr {
@@ -33,6 +34,7 @@ public:
     void setOnOpenBook(std::function<void(const BookRecord&)> cb) { onOpenBook_ = std::move(cb); }
     void setOnOpenSettings(std::function<void()> cb) { onOpenSettings_ = std::move(cb); }
     void setStatus(const std::string& msg) { statusMsg_ = msg; }
+    void finishDownload(const std::string& bookId) { pendingDownloads_.erase(bookId); }
 
     void onButton(LogicalButton btn);
     void onTap(int lx, int ly);
@@ -45,7 +47,8 @@ private:
     };
 
     void triggerPrimaryAction(const BookRecord& b);
-    void deleteLocalDownload(const BookRecord& b);
+    void requestRemoval(const BookRecord& b);
+    void deleteLocalDownload();
 
     IPlatform& platform_;
     Database& db_;
@@ -56,6 +59,8 @@ private:
     bool showRemoteTab_ = false;
     int selectedIdx_ = 0;
     std::string statusMsg_;
+    std::string bookToRemove_;
+    std::unordered_set<std::string> pendingDownloads_;
     std::vector<HitBox> hitBoxes_;
 
     std::function<void(const BookRecord&)> onOpenBook_;

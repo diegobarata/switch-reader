@@ -197,6 +197,8 @@ void App::handleApiResults() {
                             if (!check) api_.enqueueDownloadCover(b.id, cp);
                             else std::fclose(check);
                         }
+                        const auto pending = db_.listPendingHighlights(b.id);
+                        if (!pending.empty()) api_.enqueueSyncHighlights(b.id, pending);
                     }
                     library_->refresh();
                     library_->setStatus("Catálogo atualizado: " + std::to_string(res.catalog.size()) + " livro(s).");
@@ -210,6 +212,7 @@ void App::handleApiResults() {
                 }
                 break;
             case ApiResult::Kind::BookDownloaded:
+                library_->finishDownload(res.bookId);
                 if (res.ok) {
                     db_.markBookDownloaded(res.bookId, res.localPath, res.fileSize);
                     library_->refresh();
@@ -228,10 +231,8 @@ void App::handleApiResults() {
                 break;
             case ApiResult::Kind::HighlightsSynced:
                 if (res.ok) {
-                    db_.markHighlightsSynced(res.pushedHighlightUuids);
-                    for (const auto& h : res.remoteHighlights) {
-                        db_.upsertHighlight(h);
-                    }
+                    db_.applySyncedHighlights(res.remoteHighlights);
+                    reader_->refreshHighlights(res.bookId);
                 }
                 break;
         }

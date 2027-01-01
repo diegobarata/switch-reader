@@ -336,21 +336,41 @@ bool Database::markProgressSynced(const std::string& bookId) {
 
 bool Database::upsertHighlight(const HighlightRecord& h) {
     if (h.uuid.empty()) return false;
-    auto it = highlights_.find(h.uuid);
-    if (it == highlights_.end() || h.updatedAt >= it->second.updatedAt) {
-        highlights_[h.uuid] = h;
-        return flush();
+    return !mergeHighlight(h) || flush();
+}
+
+bool Database::applySyncedHighlights(const std::vector<HighlightRecord>& highlights) {
+    bool changed = false;
+    for (const auto& highlight : highlights) {
+        if (!highlight.uuid.empty() && mergeHighlight(highlight)) changed = true;
     }
+    return !changed || flush();
+}
+
+bool Database::mergeHighlight(const HighlightRecord& h) {
+    auto it = highlights_.find(h.uuid);
+    if (it != highlights_.end()) {
+        const auto& previous = it->second;
+        // A reply to a queued upload can arrive after a same-second deletion.
+        if (h == previous || h.updatedAt < previous.updatedAt ||
+            (h.updatedAt == previous.updatedAt && previous.deleted && !h.deleted)) {
+            return false;
+        }
+    }
+    highlights_[h.uuid] = h;
     return true;
 }
 
 bool Database::softDeleteHighlight(const std::string& uuid, const std::string& updatedAt) {
     auto it = highlights_.find(uuid);
-    if (it == highlights_.end()) return false;
+    if (it == highlights_.end() || it->second.deleted) return false;
+    const HighlightRecord previous = it->second;
     it->second.deleted = true;
-    it->second.updatedAt = updatedAt;
+    it->second.updatedAt = std::max(updatedAt, previous.updatedAt);
     it->second.syncStatus = 1;
-    return flush();
+    if (flush()) return true;
+    it->second = previous;
+    return false;
 }
 
 std::vector<HighlightRecord> Database::listHighlights(const std::string& bookId, int chapterIdx, bool includeDeleted) const {
@@ -376,15 +396,6 @@ std::vector<HighlightRecord> Database::listPendingHighlights(const std::string& 
         if (h.bookId == bookId && h.syncStatus == 1) out.push_back(h);
     }
     return out;
-}
-
-bool Database::markHighlightsSynced(const std::vector<std::string>& uuids) {
-    if (uuids.empty()) return true;
-    for (const auto& id : uuids) {
-        auto it = highlights_.find(id);
-        if (it != highlights_.end()) it->second.syncStatus = 0;
-    }
-    return flush();
 }
 
 } // namespace sr

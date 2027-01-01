@@ -34,7 +34,6 @@ struct ApiResult {
     float remotePercent = 0.0f;
     std::string remoteUpdatedAt;
     std::vector<HighlightRecord> remoteHighlights;
-    std::vector<std::string> pushedHighlightUuids;
 };
 
 class ApiClient {

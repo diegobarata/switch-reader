@@ -7,14 +7,17 @@
 #include "../render/Theme.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
 #include <cstdio>
 #ifdef _WIN32
 #include <filesystem>
+#include <io.h>
 namespace fs = std::filesystem;
 #else
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace sr {
@@ -46,7 +49,12 @@ void LibraryView::scanLocalBooks() {
 
         std::string stem = fileName.substr(0, dot);
         BookRecord existing;
-        if (db_.getBook(stem, existing)) {
+        const bool known = db_.getBook(stem, existing);
+        if (known && existing.isDownloaded) {
+            return;
+        }
+        if (known && !existing.isLocalOnly) {
+            db_.markBookDownloaded(stem, fullPath, fileSize);
             return;
         }
         // Only register as local-only if filename isn't a known server book UUID
@@ -95,11 +103,15 @@ void LibraryView::scanLocalBooks() {
 
 void LibraryView::refresh() {
     books_ = db_.listBooks(!showRemoteTab_);
+    if (showRemoteTab_) {
+        std::erase_if(books_, [](const BookRecord& book) { return book.isLocalOnly && !book.isDownloaded; });
+    }
     if (books_.empty()) selectedIdx_ = 0;
     else selectedIdx_ = std::clamp(selectedIdx_, 0, static_cast<int>(books_.size()) - 1);
 }
 
 void LibraryView::triggerPrimaryAction(const BookRecord& b) {
+    if (!bookToRemove_.empty() || pendingDownloads_.contains(b.id)) return;
     bool fileExists = false;
     if (b.isDownloaded && !b.localPath.empty()) {
         FILE* f = std::fopen(b.localPath.c_str(), "rb");
@@ -112,20 +124,44 @@ void LibraryView::triggerPrimaryAction(const BookRecord& b) {
         if (onOpenBook_) onOpenBook_(b);
     } else if (!b.isLocalOnly) {
         std::string dest = platform_.booksDir() + b.id + ".epub";
+        pendingDownloads_.insert(b.id);
         api_.enqueueDownloadBook(b.id, dest);
         statusMsg_ = "Baixando: " + b.title + "...";
     }
 }
 
-void LibraryView::deleteLocalDownload(const BookRecord& b) {
-    if (b.isLocalOnly) return;
-    if (!b.localPath.empty()) std::remove(b.localPath.c_str());
-    db_.clearBookDownload(b.id);
-    statusMsg_ = "Removido do SD (progresso e grifos preservados).";
+void LibraryView::requestRemoval(const BookRecord& book) {
+    if (book.isDownloaded && !book.localPath.empty() && !pendingDownloads_.contains(book.id)) {
+        bookToRemove_ = book.id;
+    }
+}
+
+void LibraryView::deleteLocalDownload() {
+    BookRecord book;
+    const bool available = db_.getBook(bookToRemove_, book);
+    bookToRemove_.clear();
+    if (!available || !book.isDownloaded || book.localPath.empty() || pendingDownloads_.contains(book.id)) return;
+#ifdef _WIN32
+    const int removed = _unlink(book.localPath.c_str());
+#else
+    const int removed = unlink(book.localPath.c_str());
+#endif
+    if (removed != 0 && errno != ENOENT) {
+        statusMsg_ = "Falha ao excluir o EPUB do SD.";
+        return;
+    }
+    statusMsg_ = db_.clearBookDownload(book.id)
+        ? "EPUB excluído do SD. Progresso e grifos guardados."
+        : "EPUB excluído do SD. Falha ao salvar a biblioteca.";
     refresh();
 }
 
 void LibraryView::onButton(LogicalButton btn) {
+    if (!bookToRemove_.empty()) {
+        if (btn == LogicalButton::Confirm) deleteLocalDownload();
+        else if (btn == LogicalButton::Back) bookToRemove_.clear();
+        return;
+    }
     const int n = static_cast<int>(books_.size());
     if (btn == LogicalButton::PagePrev) {
         showRemoteTab_ = false;
@@ -141,7 +177,7 @@ void LibraryView::onButton(LogicalButton btn) {
     } else if (btn == LogicalButton::MenuHud) {
         if (onOpenSettings_) onOpenSettings_();
     } else if (btn == LogicalButton::HighlightMode && n > 0) {
-        deleteLocalDownload(books_[static_cast<size_t>(selectedIdx_)]);
+        requestRemoval(books_[static_cast<size_t>(selectedIdx_)]);
     } else if (btn == LogicalButton::Confirm && n > 0) {
         triggerPrimaryAction(books_[static_cast<size_t>(selectedIdx_)]);
     } else if (btn == LogicalButton::Right && n > 0) {
@@ -278,9 +314,23 @@ void LibraryView::render(Renderer& r) {
 
             // Status / Action button
             SDL_Rect actBtn {card.x + 14, card.y + 194, card.w - 28, 38};
+            if (b.isDownloaded) {
+                actBtn.w -= 84;
+                SDL_Rect removeBtn {actBtn.x + actBtn.w + 8, actBtn.y, 76, actBtn.h};
+                r.fillRect(removeBtn, th.surfaceAlt);
+                r.drawRect(removeBtn, th.border);
+                atlas.drawTextClipped("Excluir", FontStyle::SansBold, 14,
+                                      removeBtn.x + 10, removeBtn.y + 10, removeBtn.w - 18, th.text);
+                hitBoxes_.push_back({removeBtn, [this, i, b]() {
+                    selectedIdx_ = i;
+                    requestRemoval(b);
+                }});
+            }
             std::string actLabel = "Baixar";
             if (activeDlId == b.id) {
                 actLabel = "Baixando " + std::to_string(static_cast<int>(dlProg * 100)) + "%";
+            } else if (pendingDownloads_.contains(b.id)) {
+                actLabel = "Na fila";
             } else if (b.isDownloaded) {
                 actLabel = (b.percent > 0.5f)
                     ? ("Continuar (" + std::to_string(static_cast<int>(b.percent)) + "%)")
@@ -302,7 +352,7 @@ void LibraryView::render(Renderer& r) {
     r.fillRect({0, H - 44, W, 44}, th.surface);
     r.drawLine(0, H - 44, W, H - 44, th.border);
     std::string footerLeft = statusMsg_.empty()
-        ? ("A: Abrir/Baixar   L/R: Abas   -: Sincronizar   Y: Configurar   X: Remover SD   R3: Girar")
+        ? "A: Abrir/Baixar   X: Excluir do SD   L/R: Abas   Y: Configurar"
         : statusMsg_;
     atlas.drawTextClipped(footerLeft, FontStyle::SansRegular, 14, 24, H - 30, W - 180, th.muted);
 
@@ -310,6 +360,34 @@ void LibraryView::render(Renderer& r) {
     std::snprintf(batBuf, sizeof(batBuf), "Bat %d%%%s", platform_.getBatteryPercent(),
                   platform_.isBatteryCharging() ? "+" : "");
     atlas.drawTextClipped(batBuf, FontStyle::SansRegular, 14, W - 110, H - 30, 95, th.muted);
+
+    BookRecord book;
+    if (!bookToRemove_.empty() && db_.getBook(bookToRemove_, book)) {
+        hitBoxes_.clear();
+        const SDL_Rect dialog {(W - 480) / 2, (H - 190) / 2, 480, 190};
+        r.fillRect(dialog, th.surface);
+        r.drawRect(dialog, th.accent);
+        atlas.drawTextClipped("Excluir EPUB do SD?", FontStyle::SansBold, 20,
+                              dialog.x + 20, dialog.y + 22, dialog.w - 40, th.text);
+        atlas.drawTextClipped(book.title, FontStyle::SansRegular, 16,
+                              dialog.x + 20, dialog.y + 62, dialog.w - 40, th.text);
+        const char* help = book.isLocalOnly
+            ? "Arquivo local. Guarde uma cópia se quiser recuperá-lo."
+            : "O livro poderá ser baixado novamente pelo catálogo.";
+        atlas.drawTextClipped(help, FontStyle::SansRegular, 14,
+                              dialog.x + 20, dialog.y + 94, dialog.w - 40, th.muted);
+
+        const SDL_Rect cancel {dialog.x + 20, dialog.y + 132, 186, 38};
+        const SDL_Rect confirm {dialog.x + 274, dialog.y + 132, 186, 38};
+        r.fillRect(cancel, th.surfaceAlt);
+        r.fillRect(confirm, th.accent);
+        atlas.drawTextClipped("B  Cancelar", FontStyle::SansBold, 15,
+                              cancel.x + 14, cancel.y + 11, cancel.w - 28, th.text);
+        atlas.drawTextClipped("A  Excluir", FontStyle::SansBold, 15,
+                              confirm.x + 14, confirm.y + 11, confirm.w - 28, Color{255, 255, 255, 255});
+        hitBoxes_.push_back({cancel, [this]() { bookToRemove_.clear(); }});
+        hitBoxes_.push_back({confirm, [this]() { deleteLocalDownload(); }});
+    }
 }
 
 } // namespace sr

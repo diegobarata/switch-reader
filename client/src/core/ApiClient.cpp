@@ -297,6 +297,11 @@ void ApiClient::enqueueDownloadBook(const std::string& bookId, const std::string
         if (!curl) {
             std::fclose(f);
             res.error = "curl_easy_init falhou";
+            std::remove(partPath.c_str());
+            {
+                std::lock_guard<std::mutex> lk(dlMutex_);
+                activeDownloadBookId_.clear();
+            }
             pushResult(std::move(res));
             return;
         }
@@ -433,7 +438,6 @@ void ApiClient::enqueueSyncHighlights(const std::string& bookId, const std::vect
                 {"created_at", h.createdAt},
                 {"updated_at", h.updatedAt}
             });
-            res.pushedHighlightUuids.push_back(h.uuid);
         }
         std::string reqBody = json{{"items", arr}}.dump();
         std::string respBody;

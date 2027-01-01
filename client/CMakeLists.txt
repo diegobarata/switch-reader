@@ -12,11 +12,10 @@ if(NINTENDO_SWITCH OR CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch" OR SWITCH)
     set(IS_SWITCH ON)
 endif()
 
-# Third-party static library (miniz + pugixml + sqlite3 amalgamation)
+# Third-party static library (miniz + pugixml)
 add_library(sr_third_party STATIC
     third_party/miniz.c
     third_party/pugixml.cpp
-    third_party/sqlite3.c
 )
 target_include_directories(sr_third_party PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party
@@ -27,20 +26,12 @@ if(IS_SWITCH)
         MINIZ_NO_ARCHIVE_WRITING_APIS
         MINIZ_NO_ZLIB_APIS
         _FILE_OFFSET_BITS=64
-        SQLITE_OS_UNIX=1
-        SQLITE_THREADSAFE=0
-        SQLITE_OMIT_WAL=1
-        SQLITE_MAX_MMAP_SIZE=0
-        SQLITE_OMIT_LOAD_EXTENSION=1
-        SQLITE_TEMP_STORE=3
-        SQLITE_NO_SYNC=1
     )
     target_compile_options(sr_third_party PRIVATE -w)
 else()
     target_compile_definitions(sr_third_party PUBLIC
         MINIZ_NO_ARCHIVE_WRITING_APIS
         MINIZ_NO_ZLIB_APIS
-        SQLITE_OMIT_LOAD_EXTENSION=1
     )
     target_compile_options(sr_third_party PRIVATE -w)
 endif()

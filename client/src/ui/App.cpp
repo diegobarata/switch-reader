@@ -21,9 +21,9 @@ bool App::init() {
     if (!renderer_.init(platform_->romfsDir() + "fonts/")) return false;
     renderer_.setRotation(config_.rotation);
 
-    bool dbOpened = db_.open(platform_->dataDir() + "data/reader.db");
+    bool dbOpened = db_.open(platform_->dataDir() + "data/library.json");
     if (!dbOpened) {
-        platform_->log("Falha ao abrir reader.db");
+        platform_->log("Falha ao abrir library.json");
     }
 
     // Apply initial brightness preference
@@ -61,7 +61,9 @@ bool App::init() {
     library_->scanLocalBooks();
     library_->refresh();
     if (!dbOpened) {
-        library_->setStatus("Erro ao abrir banco local no SD (reader.db).");
+        library_->setStatus("Erro ao abrir biblioteca local no SD (library.json).");
+    } else if (!config_.serverUrl.empty() && !config_.apiKey.empty()) {
+        api_.enqueueFetchCatalog();
     }
 
     // Open first available game controller (Joy-Con / Pro Controller)

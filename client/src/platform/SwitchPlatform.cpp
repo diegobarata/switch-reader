@@ -6,12 +6,32 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 
-namespace fs = std::filesystem;
-
 namespace sr {
+
+namespace {
+void ensureDirRecursive(const std::string& path) {
+    if (path.empty()) return;
+    // Skip devoptab mount prefix such as "sdmc:/"
+    size_t start = 0;
+    size_t colon = path.find(":/");
+    if (colon != std::string::npos) {
+        start = colon + 2;
+    } else if (path[0] == '/') {
+        start = 1;
+    }
+    for (size_t pos = start; pos <= path.size(); ++pos) {
+        if (pos == path.size() || path[pos] == '/') {
+            if (pos > start) {
+                std::string sub = path.substr(0, pos);
+                mkdir(sub.c_str(), 0777);
+            }
+        }
+    }
+}
+} // namespace
 
 class SwitchPlatform final : public IPlatform {
 public:
@@ -35,11 +55,12 @@ public:
         appletMode_ = (at == AppletType_LibraryApplet || at == AppletType_SystemApplet ||
                        at == AppletType_OverlayApplet);
 
-        std::error_code ec;
-        fs::create_directories(dataDir() + "data", ec);
-        fs::create_directories(booksDir(), ec);
-        fs::create_directories(coversDir(), ec);
-        fs::create_directories(dataDir() + "data/logs", ec);
+        ensureDirRecursive(dataDir());
+        ensureDirRecursive(dataDir() + "data");
+        ensureDirRecursive(dataDir() + "data/logs");
+        ensureDirRecursive(booksDir());
+        ensureDirRecursive(dataDir() + "cache");
+        ensureDirRecursive(coversDir());
 
         return true;
     }

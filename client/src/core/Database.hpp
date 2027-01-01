@@ -2,9 +2,8 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
-
-struct sqlite3;
 
 namespace sr {
 
@@ -54,6 +53,7 @@ public:
 
     bool open(const std::string& dbPath);
     void close();
+    bool flush();
 
     // Books
     bool upsertRemoteBook(const BookRecord& b);
@@ -79,7 +79,10 @@ public:
     static std::string generateUuid();
 
 private:
-    sqlite3* db_ = nullptr;
+    std::string filePath_;
+    bool opened_ = false;
+    std::unordered_map<std::string, BookRecord> books_;
+    std::unordered_map<std::string, HighlightRecord> highlights_;
 };
 
 } // namespace sr

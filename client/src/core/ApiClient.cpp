@@ -4,11 +4,17 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
+#include <ctime>
 #include <string>
+#ifdef _WIN32
+#include <filesystem>
+namespace fs = std::filesystem;
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 
 using json = nlohmann::json;
-namespace fs = std::filesystem;
 
 namespace sr {
 
@@ -243,12 +249,11 @@ void ApiClient::enqueueDownloadCover(const std::string& bookId, const std::strin
         curl_easy_cleanup(curl);
         std::fclose(f);
 
-        std::error_code ec;
         if (rc == CURLE_OK && httpCode == 200) {
-            fs::rename(partPath, destPath, ec);
-            res.ok = !ec;
+            std::remove(destPath.c_str());
+            res.ok = (std::rename(partPath.c_str(), destPath.c_str()) == 0);
         } else {
-            fs::remove(partPath, ec);
+            std::remove(partPath.c_str());
         }
         pushResult(std::move(res));
     });
@@ -320,18 +325,23 @@ void ApiClient::enqueueDownloadBook(const std::string& bookId, const std::string
         curl_easy_cleanup(curl);
         std::fclose(f);
 
-        std::error_code ec;
         if (rc == CURLE_OK && httpCode == 200) {
-            fs::rename(partPath, destPath, ec);
-            if (!ec) {
+            std::remove(destPath.c_str());
+            if (std::rename(partPath.c_str(), destPath.c_str()) == 0) {
                 res.ok = true;
+#ifdef _WIN32
+                std::error_code ec;
                 res.fileSize = fs::file_size(destPath, ec);
+#else
+                struct stat st {};
+                res.fileSize = (stat(destPath.c_str(), &st) == 0) ? static_cast<uint64_t>(st.st_size) : 0;
+#endif
                 downloadProgress_.store(1.0f);
             } else {
                 res.error = "Erro ao salvar arquivo final";
             }
         } else {
-            fs::remove(partPath, ec);
+            std::remove(partPath.c_str());
             res.error = (rc != CURLE_OK) ? curl_easy_strerror(rc) : ("Erro HTTP " + std::to_string(httpCode));
         }
         {
@@ -472,6 +482,7 @@ void ApiClient::enqueueSyncHighlights(const std::string& bookId, const std::vect
 }
 
 void ApiClient::enforceCoverCacheLru(const std::string& coversDir, uint64_t maxBytes) {
+#ifdef _WIN32
     struct Entry {
         fs::path path;
         uint64_t size;
@@ -496,6 +507,41 @@ void ApiClient::enforceCoverCacheLru(const std::string& coversDir, uint64_t maxB
         fs::remove(ent.path, ec);
         if (!ec) total -= ent.size;
     }
+#else
+    struct Entry {
+        std::string path;
+        uint64_t size;
+        std::time_t mtime;
+    };
+    DIR* dir = opendir(coversDir.c_str());
+    if (!dir) return;
+    std::string base = coversDir;
+    if (!base.empty() && base.back() != '/') base.push_back('/');
+
+    std::vector<Entry> entries;
+    uint64_t total = 0;
+    struct dirent* ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name == "." || name == "..") continue;
+        std::string full = base + name;
+        struct stat st {};
+        if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        uint64_t sz = static_cast<uint64_t>(st.st_size);
+        total += sz;
+        entries.push_back({std::move(full), sz, st.st_mtime});
+    }
+    closedir(dir);
+
+    if (total <= maxBytes) return;
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return a.mtime < b.mtime;
+    });
+    for (const auto& e : entries) {
+        if (total <= maxBytes) break;
+        if (std::remove(e.path.c_str()) == 0) total -= e.size;
+    }
+#endif
 }
 
 } // namespace sr

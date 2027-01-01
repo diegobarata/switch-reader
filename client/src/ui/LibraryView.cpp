@@ -9,9 +9,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#ifdef _WIN32
 #include <filesystem>
-
 namespace fs = std::filesystem;
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 
 namespace sr {
 
@@ -33,24 +37,24 @@ LibraryView::LibraryView(IPlatform& platform, Database& db, ApiClient& api, AppC
     : platform_(platform), db_(db), api_(api), config_(config) {}
 
 void LibraryView::scanLocalBooks() {
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(platform_.booksDir(), ec)) {
-        if (!entry.is_regular_file(ec)) continue;
-        auto ext = entry.path().extension().string();
+    auto registerFile = [this](const std::string& fullPath, const std::string& fileName, uint64_t fileSize) {
+        size_t dot = fileName.find_last_of('.');
+        if (dot == std::string::npos) return;
+        std::string ext = fileName.substr(dot);
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (ext != ".epub") continue;
+        if (ext != ".epub") return;
 
-        std::string stem = entry.path().stem().string();
+        std::string stem = fileName.substr(0, dot);
         BookRecord existing;
         if (db_.getBook(stem, existing)) {
-            continue;
+            return;
         }
         // Only register as local-only if filename isn't a known server book UUID
         EpubDocument doc;
         BookRecord rec;
         rec.id = stem;
-        rec.localPath = entry.path().string();
-        rec.fileSize = entry.file_size(ec);
+        rec.localPath = fullPath;
+        rec.fileSize = fileSize;
         rec.isDownloaded = true;
         rec.isLocalOnly = true;
         if (doc.open(rec.localPath)) {
@@ -63,7 +67,30 @@ void LibraryView::scanLocalBooks() {
             rec.author = "Arquivo local";
         }
         db_.upsertLocalOnlyBook(rec);
+    };
+
+#ifdef _WIN32
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(platform_.booksDir(), ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        registerFile(entry.path().string(), entry.path().filename().string(), entry.file_size(ec));
     }
+#else
+    std::string dirPath = platform_.booksDir();
+    DIR* dir = opendir(dirPath.c_str());
+    if (!dir) return;
+    if (!dirPath.empty() && dirPath.back() != '/') dirPath.push_back('/');
+    struct dirent* ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name == "." || name == "..") continue;
+        std::string full = dirPath + name;
+        struct stat st {};
+        if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        registerFile(full, name, static_cast<uint64_t>(st.st_size));
+    }
+    closedir(dir);
+#endif
 }
 
 void LibraryView::refresh() {
@@ -73,7 +100,15 @@ void LibraryView::refresh() {
 }
 
 void LibraryView::triggerPrimaryAction(const BookRecord& b) {
-    if (b.isDownloaded && !b.localPath.empty() && fs::exists(b.localPath)) {
+    bool fileExists = false;
+    if (b.isDownloaded && !b.localPath.empty()) {
+        FILE* f = std::fopen(b.localPath.c_str(), "rb");
+        if (f) {
+            fileExists = true;
+            std::fclose(f);
+        }
+    }
+    if (fileExists) {
         if (onOpenBook_) onOpenBook_(b);
     } else if (!b.isLocalOnly) {
         std::string dest = platform_.booksDir() + b.id + ".epub";
@@ -84,8 +119,7 @@ void LibraryView::triggerPrimaryAction(const BookRecord& b) {
 
 void LibraryView::deleteLocalDownload(const BookRecord& b) {
     if (b.isLocalOnly) return;
-    std::error_code ec;
-    if (!b.localPath.empty()) fs::remove(b.localPath, ec);
+    if (!b.localPath.empty()) std::remove(b.localPath.c_str());
     db_.clearBookDownload(b.id);
     statusMsg_ = "Removido do SD (progresso e grifos preservados).";
     refresh();

@@ -1,0 +1,24 @@
+# Python / Backend
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+server/data/
+server/.env
+
+# Client / C++ / Switch
+client/build/
+client/build-switch/
+client/sandbox_sd/
+*.nro
+*.elf
+*.nacp
+*.nso
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

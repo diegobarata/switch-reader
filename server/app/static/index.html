@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Switch Reader — Painel Web</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">SR</div>
+      <div>
+        <h1>Switch Reader</h1>
+        <p class="subtitle">Biblioteca &amp; Conversor para Nintendo Switch OLED</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="statusBadge" class="status-badge status-checking">Verificando...</span>
+      <button id="btnApiKey" class="btn btn-ghost" type="button">Chave API</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Seções do painel">
+    <button
+      id="tabBtnLibrary"
+      class="tab-btn active"
+      type="button"
+      role="tab"
+      aria-selected="true"
+      aria-controls="tabLibrary"
+      data-tab="library"
+    >
+      Biblioteca &amp; Upload EPUB
+    </button>
+    <button
+      id="tabBtnConverter"
+      class="tab-btn"
+      type="button"
+      role="tab"
+      aria-selected="false"
+      aria-controls="tabConverter"
+      data-tab="converter"
+    >
+      Conversor PDF / MOBI → EPUB
+    </button>
+  </nav>
+
+  <main class="container">
+    <!-- Banner caso API Key não esteja configurada -->
+    <div id="authNotice" class="notice hidden">
+      <span>Configure a <strong>Chave API</strong> do servidor para carregar sua biblioteca e enviar arquivos.</span>
+      <button id="btnAuthNoticeOpen" class="btn btn-primary btn-sm" type="button">Configurar chave</button>
+    </div>
+
+    <!-- ABA 1: Biblioteca & Upload EPUB -->
+    <section id="tabLibrary" class="tab-panel active" role="tabpanel" aria-labelledby="tabBtnLibrary">
+      <div class="card">
+        <div class="card-header">
+          <h2>Enviar novo livro EPUB</h2>
+          <span class="hint">Apenas arquivos <code>.epub</code>. Para PDF ou MOBI, use a aba Conversor.</span>
+        </div>
+
+        <form id="epubUploadForm" class="upload-layout">
+          <div id="epubDropZone" class="drop-zone" tabindex="0" role="button" aria-label="Arraste ou selecione um arquivo EPUB">
+            <input id="epubFileInput" type="file" accept=".epub" hidden>
+            <p class="drop-title">Arraste seu arquivo <strong>.epub</strong> aqui</p>
+            <p class="drop-sub">ou clique para selecionar do computador</p>
+            <p id="epubSelectedFile" class="selected-file"></p>
+          </div>
+
+          <div class="meta-fields">
+            <label>
+              Título <small>(opcional — lido do EPUB)</small>
+              <input id="epubTitle" type="text" placeholder="Detectar automaticamente">
+            </label>
+            <label>
+              Autor <small>(opcional — lido do EPUB)</small>
+              <input id="epubAuthor" type="text" placeholder="Detectar automaticamente">
+            </label>
+            <label>
+              Tags <small>(opcional, separadas por vírgula)</small>
+              <input id="epubTags" type="text" placeholder="ficção, filosofia, técnico">
+            </label>
+            <button id="btnUploadEpub" class="btn btn-primary" type="submit">Enviar EPUB para a biblioteca</button>
+            <div id="epubProgressWrap" class="progress-wrap hidden">
+              <div id="epubProgressBar" class="progress-bar"></div>
+              <span id="epubProgressText">0%</span>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="library-toolbar">
+          <h2>Livros na biblioteca <span id="booksCount" class="count-pill">0</span></h2>
+          <div class="toolbar-right">
+            <input id="searchBooks" type="search" placeholder="Buscar por título, autor ou tag...">
+            <button id="btnRefreshBooks" class="btn btn-ghost btn-sm" type="button">Atualizar</button>
+          </div>
+        </div>
+
+        <div id="booksGrid" class="books-grid"></div>
+        <p id="booksEmpty" class="empty-state hidden">Nenhum livro cadastrado ainda. Envie um <code>.epub</code> acima!</p>
+      </div>
+    </section>
+
+    <!-- ABA 2: Conversor PDF / MOBI -> EPUB -->
+    <section id="tabConverter" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnConverter">
+      <div class="card">
+        <div class="card-header">
+          <h2>Conversor PDF / MOBI / AZW3 → EPUB</h2>
+          <span class="hint">Converta, pré-visualize no estilo Switch OLED e baixe o <code>.epub</code> pronto (expira em 24h).</span>
+        </div>
+
+        <form id="converterForm" class="upload-layout">
+          <div id="convDropZone" class="drop-zone" tabindex="0" role="button" aria-label="Arraste ou selecione um arquivo PDF, MOBI ou AZW3">
+            <input id="convFileInput" type="file" accept=".pdf,.mobi,.azw3" hidden>
+            <p class="drop-title">Arraste um <strong>.pdf</strong>, <strong>.mobi</strong> ou <strong>.azw3</strong> aqui</p>
+            <p class="drop-sub">ou clique para selecionar do computador</p>
+            <p id="convSelectedFile" class="selected-file"></p>
+          </div>
+
+          <div class="meta-fields">
+            <div class="field-row">
+              <label>
+                Título <small>(opcional)</small>
+                <input id="convTitle" type="text" placeholder="Detectar automaticamente">
+              </label>
+              <label>
+                Autor <small>(opcional)</small>
+                <input id="convAuthor" type="text" placeholder="Detectar automaticamente">
+              </label>
+            </div>
+
+            <div class="checkbox-group">
+              <label class="checkbox-item">
+                <input id="optDetectChapters" type="checkbox" checked>
+                Detectar capítulos automaticamente
+              </label>
+              <label class="checkbox-item">
+                <input id="optStripHeaders" type="checkbox" checked>
+                Remover cabeçalhos/rodapés repetitivos
+              </label>
+              <label class="checkbox-item">
+                <input id="optIncludeCover" type="checkbox" checked>
+                Incluir capa automática
+              </label>
+            </div>
+
+            <button id="btnConvert" class="btn btn-primary" type="submit">Converter para EPUB</button>
+            <p id="convStatusMsg" class="hint hidden"></p>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="library-toolbar">
+          <h2>Arquivos convertidos <span id="jobsCount" class="count-pill">0</span></h2>
+          <button id="btnRefreshJobs" class="btn btn-ghost btn-sm" type="button">Atualizar</button>
+        </div>
+        <div id="jobsList" class="jobs-list"></div>
+        <p id="jobsEmpty" class="empty-state hidden">Nenhuma conversão recente. Selecione um PDF ou MOBI acima para começar.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Chave API -->
+  <div id="apiKeyModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="apiKeyModalTitle">
+    <div class="modal-backdrop" data-close="apiKeyModal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3 id="apiKeyModalTitle">Configurar Chave API</h3>
+        <button class="icon-btn" type="button" data-close="apiKeyModal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">
+          Informe a mesma <code>SWITCH_READER_API_KEY</code> configurada no servidor (ou salva em
+          <code>server/data/.api_key</code> na primeira execução local).
+        </p>
+        <label class="mt-12">
+          API Key
+          <input id="apiKeyInput" type="password" placeholder="Cole sua chave aqui">
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close="apiKeyModal">Cancelar</button>
+        <button id="btnSaveApiKey" class="btn btn-primary" type="button">Salvar e conectar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Editar Metadados do Livro -->
+  <div id="editBookModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editBookModalTitle">
+    <div class="modal-backdrop" data-close="editBookModal"></div>
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3 id="editBookModalTitle">Editar metadados</h3>
+        <button class="icon-btn" type="button" data-close="editBookModal" aria-label="Fechar">✕</button>
+      </div>
+      <form id="editBookForm">
+        <div class="modal-body stack">
+          <input id="editBookId" type="hidden">
+          <label>Título <input id="editBookTitle" type="text" required></label>
+          <label>Autor <input id="editBookAuthor" type="text"></label>
+          <label>Tags <input id="editBookTags" type="text" placeholder="separadas por vírgula"></label>
+          <label>Sinopse <textarea id="editBookDescription" rows="4"></textarea></label>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" data-close="editBookModal">Cancelar</button>
+          <button class="btn btn-primary" type="submit">Salvar alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Pré-visualizador estilo Switch OLED -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+    <div class="modal-backdrop" data-close="previewModal"></div>
+    <div class="modal-dialog modal-reader">
+      <div class="reader-topbar">
+        <div class="reader-info">
+          <h3 id="previewTitle">Pré-visualização</h3>
+          <span id="previewAuthor" class="hint"></span>
+        </div>
+        <div class="reader-controls">
+          <div class="theme-pills" role="group" aria-label="Temas OLED">
+            <button class="theme-pill active" type="button" data-theme="charcoal" title="OLED Carvão">Carvão</button>
+            <button class="theme-pill" type="button" data-theme="pure-black" title="OLED Preto Puro">OLED</button>
+            <button class="theme-pill" type="button" data-theme="amber" title="Noturno Âmbar">Âmbar</button>
+            <button class="theme-pill" type="button" data-theme="sepia" title="Sépia">Sépia</button>
+          </div>
+          <div class="font-controls">
+            <button id="btnFontDec" class="btn btn-ghost btn-sm" type="button" aria-label="Diminuir fonte">A-</button>
+            <span id="fontSizeLabel" class="hint">18px</span>
+            <button id="btnFontInc" class="btn btn-ghost btn-sm" type="button" aria-label="Aumentar fonte">A+</button>
+          </div>
+          <a id="previewDownloadBtn" class="btn btn-primary btn-sm" href="#" download>Baixar EPUB</a>
+          <button class="icon-btn" type="button" data-close="previewModal" aria-label="Fechar">✕</button>
+        </div>
+      </div>
+
+      <div class="reader-shell" id="readerShell" data-theme="charcoal">
+        <aside class="reader-toc">
+          <h4>Capítulos</h4>
+          <ul id="previewTocList"></ul>
+        </aside>
+        <div class="reader-viewport">
+          <article id="previewContent" class="reader-content"></article>
+          <div class="reader-footer-nav">
+            <button id="btnPrevChap" class="btn btn-ghost btn-sm" type="button">← Anterior</button>
+            <span id="previewChapStatus" class="hint">Capítulo 1</span>
+            <button id="btnNextChap" class="btn btn-ghost btn-sm" type="button">Próximo →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

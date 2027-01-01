@@ -1,0 +1,14 @@
+services:
+  switch-reader-server:
+    build: .
+    container_name: switch-reader-server
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SWITCH_READER_DATA_DIR: /data
+    volumes:
+      - ./data:/data

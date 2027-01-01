@@ -1,0 +1,10 @@
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-multipart>=0.0.12
+pillow>=11.0.0
+pymupdf>=1.25.0
+ebooklib>=0.18
+mobi>=0.3.3
+beautifulsoup4>=4.12.0
+pytest>=8.3.0
+httpx>=0.27.0

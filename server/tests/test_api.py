@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import Settings
+from app.epub_meta import get_epub_chapter_preview, parse_epub_metadata
 from app.main import create_app
+from test_converter import make_book
 
 TEST_API_KEY = "test-secret-key-123"
 
@@ -347,3 +349,38 @@ def test_converter_pdf_to_epub_preview_and_download(client: TestClient):
     rm = client.delete(f"/api/v1/admin/converter/{job_id}", headers=_auth())
     assert rm.status_code == 200
     assert client.get(f"/api/v1/admin/converter/{job_id}/preview", headers=_auth()).status_code == 404
+
+
+def test_converter_job_matches_downloaded_spine(client: TestClient, tmp_path: Path):
+    response = client.post(
+        "/api/v1/admin/converter/convert",
+        headers=_auth(),
+        files={"file": ("ensaio.pdf", make_book(), "application/pdf")},
+        data={"include_cover": "false"},
+    )
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert job["chapter_count"] == 3
+    assert any("Sumário impresso" in warning for warning in job["warnings"])
+    route = f"/api/v1/admin/converter/{job['id']}"
+    jobs = client.get("/api/v1/admin/converter/jobs", headers=_auth()).json()["items"]
+    saved_job = next(item for item in jobs if item["id"] == job["id"])
+    assert saved_job["warnings"] == job["warnings"]
+
+    download = client.get(f"{route}/download", headers=_auth())
+    assert download.status_code == 200
+    epub_path = tmp_path / "download.epub"
+    epub_path.write_bytes(download.content)
+    meta = parse_epub_metadata(epub_path)
+    assert meta.chapter_count == job["chapter_count"]
+    for index, expected_text in enumerate(("A editora comenta", "Sou daqui.", "Adeus.")):
+        response = client.get(f"{route}/preview", params={"chapter": index}, headers=_auth())
+        assert response.status_code == 200
+        preview = response.json()
+        downloaded = get_epub_chapter_preview(epub_path, index)
+        assert preview["chapters"] == meta.chapters
+        assert preview["current_index"] == index
+        assert preview["chapter_title"] == downloaded["chapter_title"]
+        assert preview["html"] == downloaded["html"]
+        assert preview["word_count"] == downloaded["word_count"]
+        assert expected_text in preview["html"]

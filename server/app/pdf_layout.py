@@ -43,6 +43,8 @@ class Line:
     column: int = 0
     margin: bool = False
     image: dict | None = None
+    tracked: bool = False
+    verse: bool = False
 
     @property
     def text(self) -> str:
@@ -80,6 +82,31 @@ class Page:
     bounds: dict[int, tuple[float, float]] = field(default_factory=dict)
 
 
+def _extract_span(raw: dict, horizontal: bool) -> Span:
+    box = pymupdf.Rect(raw["bbox"])
+    x, baseline = raw["origin"]
+    flags = raw["flags"]
+    # A synthetic italic uses a sheared text matrix even with a regular font.
+    # The lower left of its horizontal bounding box extends behind the origin.
+    descent = box.y1 - baseline
+    if horizontal and descent > raw["size"] * .1 and .15 <= (x - box.x0) / descent <= .45:
+        flags |= pymupdf.TEXT_FONT_ITALIC
+    return Span(raw["text"], box, baseline, raw["size"], raw["font"], flags)
+
+
+def _normalize_tracking(line: Line) -> None:
+    # Some exports insert one space between capitals and two between words.
+    visible = [s for s in line.spans if s.text.strip()]
+    if len(visible) != 1:
+        return
+    span = visible[0]
+    text = span.text.strip()
+    if text.isupper() and re.fullmatch(r"(?:[^\W\d_] +){3,}[^\W\d_]", text):
+        words = [word.replace(" ", "") for word in re.split(" {2,}", text)]
+        line.spans = [replace(span, text=" ".join(words))]
+        line.tracked = True
+
+
 def extract_pages(doc: pymupdf.Document) -> list[Page]:
     pages = []
     for page in doc:
@@ -92,14 +119,13 @@ def extract_pages(doc: pymupdf.Document) -> list[Page]:
                                   pymupdf.Rect(block["bbox"]), [], image=block))
                 continue
             for line_index, line in enumerate(block.get("lines", [])):
-                spans = [
-                    Span(s["text"], pymupdf.Rect(s["bbox"]), s["origin"][1],
-                         s["size"], s["font"], s["flags"])
-                    for s in line["spans"] if s["text"]
-                ]
+                horizontal = line["dir"][0] > .999
+                spans = [_extract_span(s, horizontal) for s in line["spans"] if s["text"]]
                 if spans and any(s.text.strip() for s in spans):
-                    lines.append(Line(page.number, ((page.number, block_index, line_index),),
-                                      pymupdf.Rect(line["bbox"]), spans))
+                    extracted = Line(page.number, ((page.number, block_index, line_index),),
+                                     pymupdf.Rect(line["bbox"]), spans)
+                    _normalize_tracking(extracted)
+                    lines.append(extracted)
         pages.append(Page(page.number, data["width"], data["height"], lines, [
             link for link in page.get_links() if link["kind"] == pymupdf.LINK_GOTO
         ]))
@@ -241,6 +267,34 @@ def join_lines(first: Line, second: Line, *, space: bool) -> Line:
     return replace(first, sources=first.sources + second.sources, box=first.box | second.box, spans=spans)
 
 
+def _split_initial(crop: Image.Image) -> tuple[str, Image.Image]:
+    """Separate a small leading punctuation mark from a large decorative glyph."""
+    ink = crop.point(lambda value: 255 if value < 128 else 0)
+    columns = bytes(ink.getprojection()[0])
+    runs = list(re.finditer(b"\x01+", columns))
+    if len(runs) not in (2, 3, 4):
+        return "", crop
+    start = runs[-1].start()
+    letter = ink.crop((start, 0, crop.width, crop.height)).getbbox()
+    prefix = ink.crop((0, 0, start, crop.height)).getbbox()
+    if not letter or not prefix:
+        return "", crop
+    x0, y0, x1, y1 = prefix
+    height = letter[3] - letter[1]
+    width = x1 - x0
+    if height < crop.height * .35 or y1 - y0 > height * .32:
+        return "", crop
+    if width > 5 * (y1 - y0) and letter[1] < y0 < letter[3]:
+        mark = "— "
+    elif len(runs) == 4 and y0 >= letter[3] - height * .15 and width < height * .8:
+        mark = "…"
+    elif abs(y0 - letter[1]) < height * .15 and 1.2 < width / (y1 - y0) < 2.5:
+        mark = "“"
+    else:
+        return "", crop
+    return mark, crop.crop((start, letter[1], start + letter[2], letter[3]))
+
+
 def _recognize_initial(doc: pymupdf.Document, image: Line, tesseract: str | None) -> str | None:
     if not tesseract:
         return None
@@ -255,6 +309,7 @@ def _recognize_initial(doc: pymupdf.Document, image: Line, tesseract: str | None
         histogram = crop.histogram()
         if sum(histogram[:128]) > sum(histogram[128:]):
             crop = ImageOps.invert(crop)
+        prefix, crop = _split_initial(crop)
         # Accept only readings that agree across two binarizations.
         guesses = []
         for variant, threshold in ((ImageOps.autocontrast(crop, cutoff=1), 128), (crop, 100)):
@@ -271,7 +326,7 @@ def _recognize_initial(doc: pymupdf.Document, image: Line, tesseract: str | None
             (char, first), (other, second) = guesses
             letter = char.lstrip("“‘\"'—–…")
             if char == other and len(letter) == 1 and letter.isupper() and min(first, second) >= 75:
-                return char
+                return prefix + char
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError):
         pass
     return None

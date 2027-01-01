@@ -13,6 +13,7 @@ from PIL import Image
 
 from app.converter import ConversionOptions, convert_to_epub
 from app.epub_meta import get_epub_chapter_preview, parse_epub_metadata
+from app.pdf_layout import _split_initial
 
 
 def add_page(doc):
@@ -236,6 +237,40 @@ def test_image_initial_without_ocr_and_scanned_page_warn(tmp_path, monkeypatch):
     assert preview_text(previews[0])[-1] == "ou o narrador desta história."
     with ZipFile(output) as archive:
         assert len([name for name in archive.namelist() if "/images/" in name]) == 1
+
+
+@pytest.mark.parametrize(("marks", "expected"), [
+    ([(5, 57, 35, 60)], "— "),
+    ([(10, 21, 18, 32), (20, 21, 28, 32)], "“"),
+    ([(6, 78, 11, 83), (16, 78, 21, 83), (26, 78, 31, 83)], "…"),
+])
+def test_initial_ocr_separates_leading_punctuation(marks, expected):
+    crop = Image.new("L", (100, 100), 255)
+    crop.paste(0, (40, 20, 82, 80))
+    for box in marks:
+        crop.paste(0, box)
+    prefix, glyph = _split_initial(crop)
+    assert prefix == expected
+    assert glyph.size == (42, 60)
+    assert glyph.getextrema() == (0, 0)
+
+
+def test_tracking_and_sheared_verse_preserve_words_and_line_breaks(tmp_path):
+    lines = ["A tarde cai", "ao longo do caminho", "e cada passo", "traz uma lembrança."]
+    with pymupdf.open() as doc:
+        page = add_page(doc)
+        page.insert_text((55, 120), "2025", fontsize=10)
+        page = add_page(doc)
+        page.insert_text((55, 90), "O U T R A  V O Z", fontsize=10)
+        for i, text in enumerate(lines):
+            point = pymupdf.Point(55, 135 + 15 * i)
+            page.insert_text(point, text, fontsize=11, morph=(point, pymupdf.Matrix(1, 0, .3, 1, 0, 0)))
+        page.insert_text((55, 220), "O texto em prosa continua aqui.", fontsize=11)
+        _, _, previews = convert(tmp_path, doc.tobytes())
+    soup = BeautifulSoup(previews[0]["html"], "html.parser")
+    assert [p.get_text() for p in soup.select("p")[:2]] == ["2025", "OUTRA VOZ"]
+    assert [em.get_text() for em in soup.select("em")] == lines
+    assert len(soup.select("br")) == len(lines) - 1
 
 
 @pytest.mark.parametrize("suffix", ["mobi", "azw3"])

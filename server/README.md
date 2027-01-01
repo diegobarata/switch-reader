@@ -45,5 +45,24 @@ A melhor opção gratuita para SQLite + armazenamento persistente de livros é u
 ## 4. Rodar os testes automatizados
 
 ```powershell
-.\.venv\Scripts\pytest -v tests/test_api.py
+.\.venv\Scripts\python -m pytest -v
 ```
+
+## 5. Conversão PDF para EPUB
+
+O conversor usa a camada de texto e a geometria do PDF para reconstituir a ordem de leitura,
+os parágrafos e os títulos. Marcadores com destino confirmado ajudam a organizar partes e
+capítulos. As referências do sumário impresso servem para identificar títulos e são retiradas
+do fluxo de leitura. O EPUB refluível tem um XHTML por seção de leitura e sumários nav e NCX.
+
+- **Detectar capítulos automaticamente.** Ao desmarcar, o resultado usa seções de leitura numeradas.
+- **Remover cabeçalhos/rodapés repetitivos.** Ao desmarcar, o texto marginal e a paginação são mantidos.
+- **Incluir capa automática.** A opção usa a primeira página como imagem de capa.
+
+A conversão é local. Se o Tesseract estiver no `PATH` do servidor, o conversor tenta ler
+capitulares desenhadas como imagens. Leituras de baixa confiança e páginas sem camada de
+texto são indicadas nos avisos do job, com a numeração física do PDF. A conversão de PDFs
+inteiramente digitalizados requer antes a criação de uma camada de texto com OCR.
+
+Ilustrações extraídas ficam disponíveis no EPUB. A prévia do painel e o app nativo exibem o
+texto. Na dúvida sobre um hífen no fim da linha, o conversor preserva o hífen.

@@ -394,7 +394,11 @@
         body: formData,
       });
       const job = await resp.json();
-      showToast(`Conversão concluída: ${job.title}`, "success");
+      if (job.warnings?.length) {
+        showToast(`EPUB gerado com avisos. Consulte a conversão de ${job.title}.`);
+      } else {
+        showToast(`Conversão concluída: ${job.title}`, "success");
+      }
       state.selectedConvFile = null;
       $("converterForm").reset();
       $("optDetectChapters").checked = true;

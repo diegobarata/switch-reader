@@ -5,11 +5,11 @@ import io
 import os
 import re
 import shutil
-import statistics
 import uuid
-from collections import Counter
+from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import mobi
 import pymupdf
@@ -17,13 +17,9 @@ from bs4 import BeautifulSoup
 from ebooklib import epub
 from PIL import Image
 
-MAX_COVER_SIZE = (240, 360)
+from .pdf_structure import PdfBook, Section, build_pdf_book
 
-CHAPTER_HEADING_RE = re.compile(
-    r"^(cap[ií]tulo|chapter|parte|part|pr[oó]logo|prologue|ep[ií]logo|epilogue|introdu[cç][aã]o|ap[eê]ndice)\b",
-    re.IGNORECASE,
-)
-PAGE_NUMBER_RE = re.compile(r"^\s*(?:p[aá]gina\s*)?\d{1,5}(?:\s*(?:/|de)\s*\d{1,5})?\s*$", re.IGNORECASE)
+MAX_COVER_SIZE = (240, 360)
 
 BASE_EPUB_CSS = """
 body {
@@ -43,6 +39,10 @@ p {
 blockquote {
     margin: 1em 1.2em;
     font-style: italic;
+}
+img {
+    max-width: 100%;
+    height: auto;
 }
 """
 
@@ -94,6 +94,8 @@ def _write_epub_from_chapters(
     language: str,
     chapters_data: list[tuple[str, str]],
     cover_bytes: bytes | None = None,
+    *,
+    pdf_book: PdfBook | None = None,
 ) -> int:
     book = epub.EpubBook()
     book.set_identifier(str(uuid.uuid4()))
@@ -102,7 +104,7 @@ def _write_epub_from_chapters(
     book.add_author(author or "Desconhecido")
 
     if cover_bytes:
-        book.set_cover("cover.jpg", cover_bytes)
+        book.set_cover("cover.jpg", cover_bytes, create_page=pdf_book is None)
 
     style = epub.EpubItem(
         uid="style_default",
@@ -111,6 +113,12 @@ def _write_epub_from_chapters(
         content=BASE_EPUB_CSS.encode("utf-8"),
     )
     book.add_item(style)
+
+    if pdf_book is not None:
+        for name, data in pdf_book.images.items():
+            mime = "image/png" if name.endswith(".png") else "image/jpeg"
+            book.add_item(epub.EpubItem(file_name=name, media_type=mime, content=data))
+        chapters_data = _pdf_chapter_bodies(pdf_book)
 
     epub_chapters: list[epub.EpubHtml] = []
     for idx, (chap_title, chap_body_html) in enumerate(chapters_data):
@@ -128,45 +136,83 @@ def _write_epub_from_chapters(
         book.add_item(item)
         epub_chapters.append(item)
 
-    book.toc = tuple(epub_chapters)
-    book.add_item(epub.EpubNcx())
+    if pdf_book is not None:
+        _add_pdf_navigation(book, pdf_book, epub_chapters)
+    else:
+        book.toc = tuple(epub_chapters)
+        book.add_item(epub.EpubNcx())
     book.add_item(epub.EpubNav())
     book.spine = ["nav"] + epub_chapters
 
     output_epub_path.parent.mkdir(parents=True, exist_ok=True)
-    epub.write_epub(str(output_epub_path), book, {})
+    epub.write_epub(str(output_epub_path), book, {"raise_exceptions": True})
     return len(epub_chapters)
 
 
-def _merge_lines_to_paragraph(lines: list[str]) -> str:
-    merged = ""
-    for raw in lines:
-        line = " ".join(raw.split())
-        if not line:
+def _pdf_chapter_bodies(pdf_book: PdfBook) -> list[tuple[str, str]]:
+    groups: dict[str, Section] = {}
+    chapters = []
+    for section in pdf_book.sections:
+        if not section.has_content:
+            groups[section.id] = section
             continue
-        if not merged:
-            merged = line
-        elif merged.endswith("-") and len(merged) >= 2 and merged[-2].isalpha() and line[0].islower():
-            merged = merged[:-1] + line
-        else:
-            merged = f"{merged} {line}"
-    return merged.strip()
+        prefix = []
+        parent_id = section.parent_id
+        while parent_id in groups:
+            group = groups.pop(parent_id)
+            markup = "\n".join(block.markup for block in group.blocks)
+            prefix.append(markup.replace("<h1", "<h2").replace("</h1>", "</h2>") or f'<div id="{group.id}"></div>')
+            parent_id = group.parent_id
+        body = "\n".join([*reversed(prefix), *(block.markup for block in section.blocks)])
+        chapters.append((section.label, body))
+    return chapters
 
 
-def _detect_repeated_headers_footers(pages_lines: list[list[str]]) -> set[str]:
-    if len(pages_lines) < 3:
-        return set()
-    counts: Counter[str] = Counter()
-    for lines in pages_lines:
-        non_empty = [l.strip() for l in lines if l.strip()]
-        if not non_empty:
-            continue
-        edge_candidates = set(non_empty[:2] + non_empty[-2:])
-        for cand in edge_candidates:
-            if len(cand) <= 90:
-                counts[cand] += 1
-    threshold = max(3, int(len(pages_lines) * 0.5))
-    return {text for text, freq in counts.items() if freq >= threshold}
+def _add_pdf_navigation(book: epub.EpubBook, pdf_book: PdfBook, items: list[epub.EpubHtml]) -> None:
+    document_items = dict(zip((s.id for s in pdf_book.sections if s.has_content), items, strict=True))
+    children: dict[str | None, list[Section]] = defaultdict(list)
+    for section in pdf_book.sections:
+        children[section.parent_id].append(section)
+
+    # The EPUB 3 navigation uses text labels for logical groups so the current
+    # readers only associate actionable chapter links with each XHTML path.
+    def nav(parent_id: str | None) -> tuple:
+        result = []
+        for section in children[parent_id]:
+            item = document_items.get(section.id) or epub.Section(section.title)
+            descendants = nav(section.id)
+            result.append((item, descendants) if descendants else item)
+        return tuple(result)
+
+    book.toc = nav(None)
+    ncx = ET.Element("ncx", xmlns="http://www.daisy.org/z3986/2005/ncx/", version="2005-1")
+    head = ET.SubElement(ncx, "head")
+    for name, value in (("uid", book.uid), ("depth", str(max(s.level for s in pdf_book.sections))),
+                        ("totalPageCount", "0"), ("maxPageNumber", "0")):
+        ET.SubElement(head, "meta", name=f"dtb:{name}", content=value)
+    ET.SubElement(ET.SubElement(ncx, "docTitle"), "text").text = book.title
+    nav_map = ET.SubElement(ncx, "navMap")
+
+    def first_document(section: Section) -> epub.EpubHtml:
+        while section.id not in document_items:
+            section = children[section.id][0]
+        return document_items[section.id]
+
+    def ncx_nav(node: ET.Element, parent_id: str | None) -> None:
+        for section in children[parent_id]:
+            point = ET.SubElement(node, "navPoint", id=f"toc-{section.id}")
+            ET.SubElement(ET.SubElement(point, "navLabel"), "text").text = (
+                section.label if section.has_content else section.title
+            )
+            target = first_document(section).file_name
+            if not section.has_content:
+                target += f"#{section.id}"
+            ET.SubElement(point, "content", src=target)
+            ncx_nav(point, section.id)
+
+    ncx_nav(nav_map, None)
+    book.add_item(epub.EpubItem(uid="ncx", file_name="toc.ncx", media_type="application/x-dtbncx+xml",
+                               content=ET.tostring(ncx, encoding="utf-8", xml_declaration=True)))
 
 
 def _convert_pdf(
@@ -176,179 +222,36 @@ def _convert_pdf(
     cover_out_path: Path,
     options: ConversionOptions,
 ) -> ConversionResult:
-    warnings: list[str] = []
-    doc = pymupdf.open(str(source_path))
-    try:
-        if len(doc) == 0:
+    with pymupdf.open(str(source_path)) as doc:
+        if not len(doc):
             raise ValueError("O arquivo PDF está vazio (0 páginas).")
 
-        # Extrai metadados
         meta = doc.metadata or {}
         title = (options.title or meta.get("title") or Path(original_filename).stem).strip()
         author = (options.author or meta.get("author") or "Desconhecido").strip()
-
-        # Extrai texto estruturado de todas as páginas e calcula tamanho mediano de fonte
-        page_blocks_all: list[list[dict]] = []
-        raw_page_lines: list[list[str]] = []
-        font_sizes: list[float] = []
-        total_chars = 0
-
-        for page in doc:
-            page_dict = page.get_text("dict")
-            page_blocks: list[dict] = []
-            lines_flat: list[str] = []
-            for block in page_dict.get("blocks", []):
-                if block.get("type") != 0:
-                    continue
-                block_lines: list[str] = []
-                block_sizes: list[float] = []
-                block_bold = False
-                for line in block.get("lines", []):
-                    spans = line.get("spans", [])
-                    line_text = "".join(s.get("text", "") for s in spans).strip()
-                    if not line_text:
-                        continue
-                    block_lines.append(line_text)
-                    lines_flat.append(line_text)
-                    for span in spans:
-                        stext = span.get("text", "").strip()
-                        if not stext:
-                            continue
-                        size = float(span.get("size", 11.0))
-                        font_sizes.append(size)
-                        block_sizes.append(size)
-                        flags = int(span.get("flags", 0))
-                        if flags & 16:  # bold bit
-                            block_bold = True
-                if block_lines:
-                    total_chars += sum(len(l) for l in block_lines)
-                    page_blocks.append(
-                        {
-                            "lines": block_lines,
-                            "avg_size": statistics.mean(block_sizes) if block_sizes else 11.0,
-                            "bold": block_bold,
-                        }
-                    )
-            page_blocks_all.append(page_blocks)
-            raw_page_lines.append(lines_flat)
-
-        if total_chars < 30:
-            raise ValueError(
-                "Este PDF parece ser escaneado (apenas imagens) e não contém camada de texto selecionável."
-            )
-
-        median_size = statistics.median(font_sizes) if font_sizes else 11.0
-        repeated_edges = (
-            _detect_repeated_headers_footers(raw_page_lines)
-            if options.strip_headers_footers
-            else set()
+        lang_type, lang_hint = doc.xref_get_key(doc.pdf_catalog(), "Lang")
+        language = lang_hint if lang_type == "string" and re.fullmatch(
+            r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*", lang_hint
+        ) else "pt"
+        pdf_book = build_pdf_book(
+            doc, title, detect_chapters=options.detect_chapters,
+            strip_headers_footers=options.strip_headers_footers, include_cover=options.include_cover,
         )
 
-        # Mapa de títulos do TOC embutido no PDF (1-indexed page)
-        toc_by_page: dict[int, str] = {}
-        if options.detect_chapters:
-            try:
-                for entry in doc.get_toc():
-                    if len(entry) >= 3:
-                        level, toc_title, page_num = entry[0], str(entry[1]).strip(), int(entry[2])
-                        if level == 1 and toc_title and page_num not in toc_by_page:
-                            toc_by_page[page_num] = toc_title
-            except Exception:
-                pass
-
-        # Capa = página 1 renderizada
-        cover_bytes: bytes | None = None
+        cover_bytes = None
         if options.include_cover:
             try:
                 pix = doc[0].get_pixmap(dpi=120, alpha=False)
                 cover_bytes = _save_jpeg_bytes(pix.tobytes("jpeg"), cover_out_path)
-            except Exception:
-                warnings.append("Não foi possível gerar capa a partir da primeira página.")
+            except (RuntimeError, ValueError):
+                pass
+            if cover_bytes is None:
+                pdf_book.warnings.append("Não foi possível gerar capa a partir da primeira página.")
 
-        # Montagem dos capítulos
-        chapters: list[tuple[str, list[str]]] = []
-        current_title = title
-        current_html_parts: list[str] = []
-
-        def flush_chapter() -> None:
-            if current_html_parts:
-                chapters.append((current_title, current_html_parts.copy()))
-                current_html_parts.clear()
-
-        for p_idx, blocks in enumerate(page_blocks_all):
-            page_num = p_idx + 1
-            if options.detect_chapters and page_num in toc_by_page:
-                flush_chapter()
-                current_title = toc_by_page[page_num]
-                current_html_parts.append(f"<h1>{html.escape(current_title)}</h1>")
-
-            for block in blocks:
-                filtered_lines = []
-                for l in block["lines"]:
-                    stripped = l.strip()
-                    if options.strip_headers_footers:
-                        if stripped in repeated_edges:
-                            continue
-                        if PAGE_NUMBER_RE.match(stripped) and len(stripped) <= 20:
-                            continue
-                    filtered_lines.append(stripped)
-
-                text = _merge_lines_to_paragraph(filtered_lines)
-                if not text:
-                    continue
-
-                is_heading = False
-                if options.detect_chapters and len(text) <= 140:
-                    if block["avg_size"] >= median_size * 1.25:
-                        is_heading = True
-                    elif CHAPTER_HEADING_RE.match(text) and (block["bold"] or len(text) <= 75):
-                        is_heading = True
-
-                if is_heading:
-                    # Evita duplicar título logo após abrir capítulo pelo TOC
-                    if current_html_parts and text.lower() == current_title.lower():
-                        continue
-                    flush_chapter()
-                    current_title = text
-                    current_html_parts.append(f"<h1>{html.escape(text)}</h1>")
-                else:
-                    current_html_parts.append(f"<p>{html.escape(text)}</p>")
-
-        flush_chapter()
-
-        if not chapters:
-            raise ValueError("Nenhum conteúdo textual legível foi encontrado após o processamento do PDF.")
-
-        # Se nenhum capítulo foi detectado e o documento é enorme, divide para manter fluidez no Switch
-        if len(chapters) == 1 and len(chapters[0][1]) > 80:
-            all_parts = chapters[0][1]
-            chunk_size = 50
-            chapters = [
-                (f"Seção {i // chunk_size + 1}", all_parts[i : i + chunk_size])
-                for i in range(0, len(all_parts), chunk_size)
-            ]
-            warnings.append("Nenhum marcador de capítulo explícito encontrado; texto dividido em seções equilibradas.")
-
-        final_chapters = [(ct, "\n".join(parts)) for ct, parts in chapters]
         chapter_count = _write_epub_from_chapters(
-            output_epub_path=output_epub_path,
-            title=title,
-            author=author,
-            language="pt",
-            chapters_data=final_chapters,
-            cover_bytes=cover_bytes,
+            output_epub_path, title, author, language, [], cover_bytes, pdf_book=pdf_book,
         )
-
-        return ConversionResult(
-            title=title,
-            author=author,
-            source_format="pdf",
-            chapter_count=chapter_count,
-            has_cover=cover_bytes is not None,
-            warnings=warnings,
-        )
-    finally:
-        doc.close()
+        return ConversionResult(title, author, "pdf", chapter_count, cover_bytes is not None, pdf_book.warnings)
 
 
 def _split_html_into_chapters(raw_html: str, default_title: str, detect_chapters: bool) -> tuple[list[tuple[str, str]], str, str]:

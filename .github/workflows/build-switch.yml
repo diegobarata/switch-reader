@@ -30,30 +30,43 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "client/CMakeLists.txt ainda não existe (cliente será implementado na Fase 2). Pulando build."
+            echo "client/CMakeLists.txt ainda não existe."
           fi
 
       - name: Install Switch portlibs (updated libnx >= 4.10.0 for FW 23.6.0)
         if: steps.check_client.outputs.exists == 'true'
         run: |
           dkp-pacman -Syu --noconfirm \
-            cmake \
             switch-dev \
-            libnx \
+            switch-cmake \
+            switch-pkg-config \
             switch-sdl2 \
             switch-freetype \
             switch-harfbuzz \
             switch-curl \
             switch-sqlite
 
+          echo "=== Installed libnx version ==="
+          dkp-pacman -Q libnx switch-sdl2 switch-freetype switch-harfbuzz switch-curl switch-sqlite
+
       - name: Configure and build switch-reader.nro
         if: steps.check_client.outputs.exists == 'true'
         run: |
-          source /etc/profile.d/devkit-env.sh
-          cmake -S client -B client/build-switch \
-            -DCMAKE_TOOLCHAIN_FILE=client/cmake/switch.toolchain.cmake \
-            -DCMAKE_BUILD_TYPE=Release
+          [ -f /etc/profile.d/devkit-env.sh ] && source /etc/profile.d/devkit-env.sh
+          export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
+          export DEVKITA64="${DEVKITA64:-${DEVKITPRO}/devkitA64}"
+          export PATH="${DEVKITPRO}/tools/bin:${DEVKITPRO}/portlibs/switch/bin:${DEVKITA64}/bin:${PATH}"
+
+          if command -v aarch64-none-elf-cmake >/dev/null 2>&1; then
+            aarch64-none-elf-cmake -S client -B client/build-switch -DCMAKE_BUILD_TYPE=Release
+          else
+            cmake -S client -B client/build-switch \
+              -DCMAKE_TOOLCHAIN_FILE="${DEVKITPRO}/cmake/Switch.cmake" \
+              -DCMAKE_BUILD_TYPE=Release
+          fi
+
           cmake --build client/build-switch -j"$(nproc)"
+          ls -lh client/build-switch/*.nro
 
       - name: Upload switch-reader.nro artifact
         if: steps.check_client.outputs.exists == 'true'

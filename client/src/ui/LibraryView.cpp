@@ -1,0 +1,278 @@
+#include "LibraryView.hpp"
+
+#include "../core/ApiClient.hpp"
+#include "../epub/EpubDocument.hpp"
+#include "../platform/IPlatform.hpp"
+#include "../render/Renderer.hpp"
+#include "../render/Theme.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+
+namespace sr {
+
+namespace {
+std::string formatSize(uint64_t bytes) {
+    char buf[32];
+    if (bytes >= 1024ULL * 1024ULL) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+    } else if (bytes >= 1024ULL) {
+        std::snprintf(buf, sizeof(buf), "%.0f KB", static_cast<double>(bytes) / 1024.0);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%llu B", static_cast<unsigned long long>(bytes));
+    }
+    return buf;
+}
+} // namespace
+
+LibraryView::LibraryView(IPlatform& platform, Database& db, ApiClient& api, AppConfig& config)
+    : platform_(platform), db_(db), api_(api), config_(config) {}
+
+void LibraryView::scanLocalBooks() {
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(platform_.booksDir(), ec)) {
+        if (!entry.is_regular_file(ec)) continue;
+        auto ext = entry.path().extension().string();
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (ext != ".epub") continue;
+
+        std::string stem = entry.path().stem().string();
+        BookRecord existing;
+        if (db_.getBook(stem, existing)) {
+            continue;
+        }
+        // Only register as local-only if filename isn't a known server book UUID
+        EpubDocument doc;
+        BookRecord rec;
+        rec.id = stem;
+        rec.localPath = entry.path().string();
+        rec.fileSize = entry.file_size(ec);
+        rec.isDownloaded = true;
+        rec.isLocalOnly = true;
+        if (doc.open(rec.localPath)) {
+            rec.title = doc.title();
+            rec.author = doc.author();
+            rec.chapterCount = doc.chapterCount();
+            doc.close();
+        } else {
+            rec.title = stem;
+            rec.author = "Arquivo local";
+        }
+        db_.upsertLocalOnlyBook(rec);
+    }
+}
+
+void LibraryView::refresh() {
+    books_ = db_.listBooks(!showRemoteTab_);
+    if (books_.empty()) selectedIdx_ = 0;
+    else selectedIdx_ = std::clamp(selectedIdx_, 0, static_cast<int>(books_.size()) - 1);
+}
+
+void LibraryView::triggerPrimaryAction(const BookRecord& b) {
+    if (b.isDownloaded && !b.localPath.empty() && fs::exists(b.localPath)) {
+        if (onOpenBook_) onOpenBook_(b);
+    } else if (!b.isLocalOnly) {
+        std::string dest = platform_.booksDir() + b.id + ".epub";
+        api_.enqueueDownloadBook(b.id, dest);
+        statusMsg_ = "Baixando: " + b.title + "...";
+    }
+}
+
+void LibraryView::deleteLocalDownload(const BookRecord& b) {
+    if (b.isLocalOnly) return;
+    std::error_code ec;
+    if (!b.localPath.empty()) fs::remove(b.localPath, ec);
+    db_.clearBookDownload(b.id);
+    statusMsg_ = "Removido do SD (progresso e grifos preservados).";
+    refresh();
+}
+
+void LibraryView::onButton(LogicalButton btn) {
+    const int n = static_cast<int>(books_.size());
+    if (btn == LogicalButton::PagePrev) {
+        showRemoteTab_ = false;
+        refresh();
+    } else if (btn == LogicalButton::PageNext) {
+        showRemoteTab_ = true;
+        refresh();
+        api_.enqueueFetchCatalog();
+        statusMsg_ = "Sincronizando catálogo...";
+    } else if (btn == LogicalButton::QuickDrawer) {
+        api_.enqueueFetchCatalog();
+        statusMsg_ = "Atualizando catálogo...";
+    } else if (btn == LogicalButton::MenuHud) {
+        if (onOpenSettings_) onOpenSettings_();
+    } else if (btn == LogicalButton::HighlightMode && n > 0) {
+        deleteLocalDownload(books_[static_cast<size_t>(selectedIdx_)]);
+    } else if (btn == LogicalButton::Confirm && n > 0) {
+        triggerPrimaryAction(books_[static_cast<size_t>(selectedIdx_)]);
+    } else if (btn == LogicalButton::Right && n > 0) {
+        selectedIdx_ = std::min(n - 1, selectedIdx_ + 1);
+    } else if (btn == LogicalButton::Left && n > 0) {
+        selectedIdx_ = std::max(0, selectedIdx_ - 1);
+    } else if (btn == LogicalButton::Down && n > 0) {
+        int cols = (config_.rotation == 0) ? 4 : 2;
+        selectedIdx_ = std::min(n - 1, selectedIdx_ + cols);
+    } else if (btn == LogicalButton::Up && n > 0) {
+        int cols = (config_.rotation == 0) ? 4 : 2;
+        selectedIdx_ = std::max(0, selectedIdx_ - cols);
+    }
+}
+
+void LibraryView::onTap(int lx, int ly) {
+    for (const auto& hb : hitBoxes_) {
+        if (lx >= hb.rect.x && lx < hb.rect.x + hb.rect.w &&
+            ly >= hb.rect.y && ly < hb.rect.y + hb.rect.h) {
+            hb.action();
+            return;
+        }
+    }
+}
+
+void LibraryView::render(Renderer& r) {
+    hitBoxes_.clear();
+    const OledTheme& th = getTheme(config_.themeIndex);
+    auto& atlas = r.atlas();
+    const int W = r.logicalWidth();
+    const int H = r.logicalHeight();
+
+    // Header bar
+    r.fillRect({0, 0, W, 68}, th.surface);
+    r.drawLine(0, 68, W, 68, th.border);
+    atlas.drawText("Switch Reader", FontStyle::SansBold, 24, 28, 42, th.text);
+
+    // Tabs
+    SDL_Rect tabLocal {240, 16, 175, 36};
+    SDL_Rect tabRemote {426, 16, 185, 36};
+    r.fillRect(tabLocal, !showRemoteTab_ ? th.accent : th.surfaceAlt);
+    r.fillRect(tabRemote, showRemoteTab_ ? th.accent : th.surfaceAlt);
+    Color tabLocalTxt = !showRemoteTab_ ? Color{255, 255, 255, 255} : th.text;
+    Color tabRemoteTxt = showRemoteTab_ ? Color{255, 255, 255, 255} : th.text;
+    atlas.drawTextClipped("Meus Livros", FontStyle::SansBold, 17, tabLocal.x + 28, tabLocal.y + 8, tabLocal.w - 30, tabLocalTxt);
+    atlas.drawTextClipped("Catálogo Online", FontStyle::SansBold, 17, tabRemote.x + 22, tabRemote.y + 8, tabRemote.w - 24, tabRemoteTxt);
+    hitBoxes_.push_back({tabLocal, [this]() { showRemoteTab_ = false; refresh(); }});
+    hitBoxes_.push_back({tabRemote, [this]() { showRemoteTab_ = true; refresh(); api_.enqueueFetchCatalog(); statusMsg_ = "Sincronizando catálogo..."; }});
+
+    // Right actions
+    SDL_Rect btnSync {W - 268, 16, 118, 36};
+    SDL_Rect btnCfg {W - 140, 16, 116, 36};
+    r.fillRect(btnSync, th.surfaceAlt);
+    r.drawRect(btnSync, th.border);
+    r.fillRect(btnCfg, th.surfaceAlt);
+    r.drawRect(btnCfg, th.border);
+    atlas.drawTextClipped("Sincronizar", FontStyle::SansRegular, 16, btnSync.x + 15, btnSync.y + 9, btnSync.w - 18, th.text);
+    atlas.drawTextClipped("Configurar", FontStyle::SansRegular, 16, btnCfg.x + 18, btnCfg.y + 9, btnCfg.w - 20, th.text);
+    hitBoxes_.push_back({btnSync, [this]() { api_.enqueueFetchCatalog(); statusMsg_ = "Sincronizando catálogo..."; }});
+    hitBoxes_.push_back({btnCfg, [this]() { if (onOpenSettings_) onOpenSettings_(); }});
+
+    // Books grid
+    const int padX = 28;
+    const int startY = 88;
+    const int cols = (W >= 1000) ? 4 : 2;
+    const int gap = 18;
+    const int cardW = (W - padX * 2 - gap * (cols - 1)) / cols;
+    const int cardH = 248;
+
+    if (books_.empty()) {
+        std::string emptyMsg = showRemoteTab_
+            ? "Catálogo vazio. Configure o servidor e toque em Sincronizar."
+            : "Nenhum livro baixado. Abra Catálogo Online ou copie .epub em /books/.";
+        atlas.drawTextClipped(emptyMsg, FontStyle::SansRegular, 19, 32, H / 2 - 14, W - 64, th.muted);
+    } else {
+        std::string activeDlId = api_.activeDownloadBookId();
+        float dlProg = api_.downloadProgress();
+        int startIdx = 0;
+        int maxRows = std::max(1, (H - startY - 56) / (cardH + gap));
+        int maxVisible = cols * maxRows;
+        if (selectedIdx_ >= maxVisible) {
+            startIdx = ((selectedIdx_ / cols) - maxRows + 1) * cols;
+        }
+
+        for (int i = startIdx; i < static_cast<int>(books_.size()) && (i - startIdx) < maxVisible; ++i) {
+            const BookRecord& b = books_[static_cast<size_t>(i)];
+            int slot = i - startIdx;
+            int col = slot % cols;
+            int row = slot / cols;
+            SDL_Rect card {padX + col * (cardW + gap), startY + row * (cardH + gap), cardW, cardH};
+
+            r.fillRect(card, th.surface);
+            r.drawRect(card, (i == selectedIdx_) ? th.accent : th.border);
+            if (i == selectedIdx_) {
+                r.drawRect({card.x + 1, card.y + 1, card.w - 2, card.h - 2}, th.accent);
+            }
+
+            // Cover box
+            SDL_Rect cov {card.x + 14, card.y + 14, 96, 144};
+            r.fillRect(cov, th.surfaceAlt);
+            if (b.hasCover) {
+                std::string covPath = platform_.coversDir() + b.id + ".jpg";
+                SDL_Texture* tex = r.loadCover(covPath);
+                if (tex) {
+                    SDL_RenderCopy(r.sdl(), tex, nullptr, &cov);
+                } else {
+                    atlas.drawTextClipped("EPUB", FontStyle::SansBold, 16, cov.x + 26, cov.y + 62, cov.w - 30, th.muted);
+                }
+            } else {
+                atlas.drawTextClipped("EPUB", FontStyle::SansBold, 16, cov.x + 26, cov.y + 62, cov.w - 30, th.muted);
+            }
+
+            // Text info
+            int tx = cov.x + cov.w + 12;
+            int tw = card.x + card.w - tx - 12;
+            atlas.drawTextClipped(b.title, FontStyle::SansBold, 16, tx, card.y + 16, tw, th.text);
+            atlas.drawTextClipped(b.author, FontStyle::SansRegular, 14, tx, card.y + 44, tw, th.muted);
+            atlas.drawTextClipped(formatSize(b.fileSize), FontStyle::SansRegular, 13, tx, card.y + 70, tw, th.muted);
+            if (b.chapterCount > 0) {
+                atlas.drawTextClipped(std::to_string(b.chapterCount) + " cap.", FontStyle::SansRegular, 13, tx, card.y + 92, tw, th.muted);
+            }
+
+            // Progress bar
+            SDL_Rect pbar {card.x + 14, card.y + 174, card.w - 28, 6};
+            r.fillRect(pbar, th.surfaceAlt);
+            float fillRatio = (activeDlId == b.id) ? dlProg : (b.percent / 100.0f);
+            fillRatio = std::clamp(fillRatio, 0.0f, 1.0f);
+            if (fillRatio > 0.0f) {
+                r.fillRect({pbar.x, pbar.y, static_cast<int>(pbar.w * fillRatio), pbar.h}, th.accent);
+            }
+
+            // Status / Action button
+            SDL_Rect actBtn {card.x + 14, card.y + 194, card.w - 28, 38};
+            std::string actLabel = "Baixar";
+            if (activeDlId == b.id) {
+                actLabel = "Baixando " + std::to_string(static_cast<int>(dlProg * 100)) + "%";
+            } else if (b.isDownloaded) {
+                actLabel = (b.percent > 0.5f)
+                    ? ("Continuar (" + std::to_string(static_cast<int>(b.percent)) + "%)")
+                    : "Ler";
+            }
+            r.fillRect(actBtn, b.isDownloaded ? th.accent : th.surfaceAlt);
+            r.drawRect(actBtn, th.border);
+            atlas.drawTextClipped(actLabel, FontStyle::SansBold, 15, actBtn.x + 14, actBtn.y + 10, actBtn.w - 20,
+                                  b.isDownloaded ? Color{255, 255, 255, 255} : th.text);
+
+            hitBoxes_.push_back({card, [this, i, b]() {
+                selectedIdx_ = i;
+                triggerPrimaryAction(b);
+            }});
+        }
+    }
+
+    // Bottom status bar
+    r.fillRect({0, H - 44, W, 44}, th.surface);
+    r.drawLine(0, H - 44, W, H - 44, th.border);
+    std::string footerLeft = statusMsg_.empty()
+        ? ("A: Abrir/Baixar   L/R: Abas   -: Sincronizar   Y: Configurar   X: Remover SD   R3: Girar")
+        : statusMsg_;
+    atlas.drawTextClipped(footerLeft, FontStyle::SansRegular, 14, 24, H - 30, W - 180, th.muted);
+
+    char batBuf[32];
+    std::snprintf(batBuf, sizeof(batBuf), "Bat %d%%%s", platform_.getBatteryPercent(),
+                  platform_.isBatteryCharging() ? "+" : "");
+    atlas.drawTextClipped(batBuf, FontStyle::SansRegular, 14, W - 110, H - 30, 95, th.muted);
+}
+
+} // namespace sr

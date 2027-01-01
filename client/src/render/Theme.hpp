@@ -1,0 +1,104 @@
+#pragma once
+
+#include <cstdint>
+
+namespace sr {
+
+struct Color {
+    uint8_t r, g, b, a = 255;
+};
+
+struct OledTheme {
+    const char* name;
+    bool isDark;
+    Color bg;
+    Color surface;
+    Color surfaceAlt;
+    Color border;
+    Color text;
+    Color muted;
+    Color accent;
+    Color highlights[4]; // Amarelo, Verde, Azul, Rosa
+};
+
+inline constexpr OledTheme kThemes[4] = {
+    // 0: OLED Carvão (Anti-Smear) - padrão recomendado
+    {
+        "OLED Carvão",
+        true,
+        {0x12, 0x12, 0x16, 255},
+        {0x1B, 0x1B, 0x22, 255},
+        {0x24, 0x24, 0x2E, 255},
+        {0x32, 0x32, 0x40, 255},
+        {0xDC, 0xDC, 0xE0, 255},
+        {0x7E, 0x7E, 0x8A, 255},
+        {0x7A, 0xAE, 0xFF, 255},
+        {
+            {0xD6, 0xB4, 0x40, 95},  // Amarelo suave
+            {0x44, 0xB5, 0x78, 95},  // Verde suave
+            {0x4C, 0x8D, 0xFF, 100}, // Azul suave
+            {0xD9, 0x6A, 0x9B, 95}   // Rosa suave
+        }
+    },
+    // 1: OLED Preto Puro - máxima economia de energia
+    {
+        "OLED Preto Puro",
+        true,
+        {0x00, 0x00, 0x00, 255},
+        {0x0F, 0x0F, 0x12, 255},
+        {0x1A, 0x1A, 0x20, 255},
+        {0x26, 0x26, 0x2E, 255},
+        {0xD4, 0xD4, 0xD4, 255},
+        {0x70, 0x70, 0x70, 255},
+        {0x6B, 0xA4, 0xFF, 255},
+        {
+            {0xC9, 0xA6, 0x36, 95},
+            {0x3B, 0xA3, 0x6A, 95},
+            {0x4C, 0x8D, 0xFF, 100},
+            {0xC9, 0x5E, 0x8E, 95}
+        }
+    },
+    // 2: Noturno Âmbar - zero luz azul
+    {
+        "Noturno Âmbar",
+        true,
+        {0x00, 0x00, 0x00, 255},
+        {0x16, 0x10, 0x0A, 255},
+        {0x24, 0x1A, 0x10, 255},
+        {0x36, 0x26, 0x16, 255},
+        {0xE5, 0xA9, 0x5A, 255},
+        {0x8C, 0x67, 0x36, 255},
+        {0xFF, 0xB8, 0x6C, 255},
+        {
+            {0xE5, 0xA9, 0x5A, 85},
+            {0xA8, 0x9F, 0x52, 85},
+            {0xC9, 0x83, 0x4B, 90},
+            {0xB8, 0x65, 0x4A, 85}
+        }
+    },
+    // 3: Sépia / Papel - leitura diurna
+    {
+        "Sépia / Papel",
+        false,
+        {0xF4, 0xEC, 0xD8, 255},
+        {0xEA, 0xDF, 0xC4, 255},
+        {0xDE, 0xD2, 0xB4, 255},
+        {0xC8, 0xBA, 0x9A, 255},
+        {0x2B, 0x26, 0x20, 255},
+        {0x7A, 0x70, 0x62, 255},
+        {0x8B, 0x45, 0x13, 255},
+        {
+            {0xF5, 0xD5, 0x67, 130},
+            {0x88, 0xD1, 0x9E, 120},
+            {0x8E, 0xC2, 0xF5, 125},
+            {0xF0, 0xA3, 0xBE, 125}
+        }
+    }
+};
+
+inline const OledTheme& getTheme(int index) {
+    if (index < 0 || index > 3) return kThemes[0];
+    return kThemes[index];
+}
+
+} // namespace sr

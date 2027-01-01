@@ -18,6 +18,9 @@ jobs:
     name: Build switch-reader.nro (devkitA64)
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout repository
@@ -26,30 +29,65 @@ jobs:
       - name: Verify preinstalled Switch toolchain & portlibs (offline)
         run: |
           echo "=== Preinstalled devkitPro packages (no network sync needed) ==="
-          dkp-pacman -Q libnx switch-sdl2 switch-freetype switch-harfbuzz switch-curl switch-sqlite || dkp-pacman -Q
+          ver="$(dkp-pacman -Q libnx switch-sdl2 switch-freetype switch-harfbuzz switch-curl switch-sqlite 2>&1 | tr '\n' '; ')"
+          echo "$ver"
+          echo "::notice title=Toolchain::$ver"
 
       - name: Configure and build switch-reader.nro
         run: |
-          [ -f /etc/profile.d/devkit-env.sh ] && source /etc/profile.d/devkit-env.sh
-          [ -f /opt/devkitpro/switchvars.sh ] && source /opt/devkitpro/switchvars.sh
+          set +e
+          if [ -f /etc/profile.d/devkit-env.sh ]; then
+            . /etc/profile.d/devkit-env.sh
+          fi
+          if [ -f /opt/devkitpro/switchvars.sh ]; then
+            . /opt/devkitpro/switchvars.sh
+          fi
           export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
           export DEVKITA64="${DEVKITA64:-${DEVKITPRO}/devkitA64}"
           export PATH="${DEVKITPRO}/tools/bin:${DEVKITPRO}/portlibs/switch/bin:${DEVKITA64}/bin:${PATH}"
 
-          if command -v aarch64-none-elf-cmake >/dev/null 2>&1; then
-            aarch64-none-elf-cmake -G Ninja -S client -B client/build-switch -DCMAKE_BUILD_TYPE=Release
-          elif [ -f "${DEVKITPRO}/cmake/Switch.cmake" ]; then
-            cmake -G Ninja -S client -B client/build-switch \
-              -DCMAKE_TOOLCHAIN_FILE="${DEVKITPRO}/cmake/Switch.cmake" \
-              -DCMAKE_BUILD_TYPE=Release
-          else
-            cmake -G Ninja -S client -B client/build-switch \
-              -DCMAKE_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/client/cmake/switch.toolchain.cmake" \
-              -DCMAKE_BUILD_TYPE=Release
+          GEN_ARGS=()
+          if command -v ninja >/dev/null 2>&1; then
+            GEN_ARGS=(-G Ninja)
           fi
 
-          cmake --build client/build-switch -j"$(nproc)"
+          if command -v aarch64-none-elf-cmake >/dev/null 2>&1; then
+            aarch64-none-elf-cmake "${GEN_ARGS[@]}" -S client -B client/build-switch -DCMAKE_BUILD_TYPE=Release > /tmp/cmake_cfg.log 2>&1
+            CFG_RC=$?
+          elif [ -f "${DEVKITPRO}/cmake/Switch.cmake" ]; then
+            cmake "${GEN_ARGS[@]}" -S client -B client/build-switch \
+              -DCMAKE_TOOLCHAIN_FILE="${DEVKITPRO}/cmake/Switch.cmake" \
+              -DCMAKE_BUILD_TYPE=Release > /tmp/cmake_cfg.log 2>&1
+            CFG_RC=$?
+          else
+            cmake "${GEN_ARGS[@]}" -S client -B client/build-switch \
+              -DCMAKE_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/client/cmake/switch.toolchain.cmake" \
+              -DCMAKE_BUILD_TYPE=Release > /tmp/cmake_cfg.log 2>&1
+            CFG_RC=$?
+          fi
+
+          cat /tmp/cmake_cfg.log
+          if [ "$CFG_RC" -ne 0 ]; then
+            msg="$(tail -n 30 /tmp/cmake_cfg.log | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            echo "::error title=CMake Configure Failed::$msg"
+            exit "$CFG_RC"
+          fi
+
+          cmake --build client/build-switch -j"$(nproc)" > /tmp/cmake_build.log 2>&1
+          BLD_RC=$?
+          cat /tmp/cmake_build.log
+          if [ "$BLD_RC" -ne 0 ]; then
+            msg="$(grep -E 'error:|undefined reference|fatal error:|CMake Error' /tmp/cmake_build.log | head -n 25 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            if [ -z "$msg" ]; then
+              msg="$(tail -n 30 /tmp/cmake_build.log | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+            fi
+            echo "::error title=Build Failed::$msg"
+            exit "$BLD_RC"
+          fi
+
           ls -lh client/build-switch/*.nro
+          nro_info="$(ls -lh client/build-switch/*.nro | tr '\n' ' ')"
+          echo "::notice title=NRO Built::$nro_info"
 
       - name: Upload switch-reader.nro artifact
         uses: actions/upload-artifact@v4

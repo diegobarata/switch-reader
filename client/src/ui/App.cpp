@@ -279,11 +279,7 @@ void App::run() {
                     case SDL_FINGERDOWN: {
                         lastActivityMs_ = SDL_GetTicks();
                         int lx = 0, ly = 0;
-                        renderer_.mapPhysicalToLogical(
-                            static_cast<int>(ev.tfinger.x * Renderer::kScreenW),
-                            static_cast<int>(ev.tfinger.y * Renderer::kScreenH),
-                            lx, ly
-                        );
+                        renderer_.mapNormalizedToLogical(ev.tfinger.x, ev.tfinger.y, lx, ly);
                         if (screen_ == Screen::Reader) reader_->onTouchDown(lx, ly);
                         else if (screen_ == Screen::Library) library_->onTap(lx, ly);
                         else if (screen_ == Screen::Settings) settings_->onTap(lx, ly);
@@ -292,22 +288,14 @@ void App::run() {
                     case SDL_FINGERMOTION: {
                         lastActivityMs_ = SDL_GetTicks();
                         int lx = 0, ly = 0;
-                        renderer_.mapPhysicalToLogical(
-                            static_cast<int>(ev.tfinger.x * Renderer::kScreenW),
-                            static_cast<int>(ev.tfinger.y * Renderer::kScreenH),
-                            lx, ly
-                        );
+                        renderer_.mapNormalizedToLogical(ev.tfinger.x, ev.tfinger.y, lx, ly);
                         if (screen_ == Screen::Reader) reader_->onTouchMove(lx, ly, renderer_);
                         break;
                     }
                     case SDL_FINGERUP: {
                         lastActivityMs_ = SDL_GetTicks();
                         int lx = 0, ly = 0;
-                        renderer_.mapPhysicalToLogical(
-                            static_cast<int>(ev.tfinger.x * Renderer::kScreenW),
-                            static_cast<int>(ev.tfinger.y * Renderer::kScreenH),
-                            lx, ly
-                        );
+                        renderer_.mapNormalizedToLogical(ev.tfinger.x, ev.tfinger.y, lx, ly);
                         if (screen_ == Screen::Reader) reader_->onTouchUp(lx, ly, renderer_);
                         break;
                     }

@@ -29,6 +29,7 @@ public:
     int logicalHeight() const { return logicalH_; }
 
     void mapPhysicalToLogical(int px, int py, int& lx, int& ly) const;
+    void mapNormalizedToLogical(float nx, float ny, int& lx, int& ly) const;
 
     void beginFrame(Color bg);
     void endFrame(float softwareDimmer, float warmFilter);

@@ -20,7 +20,7 @@ bool Renderer::init(const std::string& fontsDir) {
     }
 
 #ifdef __SWITCH__
-    Uint32 winFlags = SDL_WINDOW_FULLSCREEN_DESKTOP;
+    Uint32 winFlags = SDL_WINDOW_FULLSCREEN;
 #else
     Uint32 winFlags = SDL_WINDOW_SHOWN;
 #endif
@@ -99,21 +99,34 @@ void Renderer::recreateTarget() {
     }
 }
 
-void Renderer::mapPhysicalToLogical(int px, int py, int& lx, int& ly) const {
+void Renderer::mapNormalizedToLogical(float nx, float ny, int& lx, int& ly) const {
+    nx = std::clamp(nx, 0.0f, 1.0f);
+    ny = std::clamp(ny, 0.0f, 1.0f);
+    float fx = 0.0f;
+    float fy = 0.0f;
     if (rotation_ == 90) {
-        // Logical canvas rotated +90° clockwise on screen
-        lx = py;
-        ly = (kScreenW - 1) - px;
+        fx = ny * static_cast<float>(logicalW_);
+        fy = (1.0f - nx) * static_cast<float>(logicalH_);
     } else if (rotation_ == 270) {
-        // Logical canvas rotated 270° (-90°) on screen
-        lx = (kScreenH - 1) - py;
-        ly = px;
+        fx = (1.0f - ny) * static_cast<float>(logicalW_);
+        fy = nx * static_cast<float>(logicalH_);
     } else {
-        lx = px;
-        ly = py;
+        fx = nx * static_cast<float>(logicalW_);
+        fy = ny * static_cast<float>(logicalH_);
     }
-    lx = std::clamp(lx, 0, logicalW_ - 1);
-    ly = std::clamp(ly, 0, logicalH_ - 1);
+    lx = std::clamp(static_cast<int>(fx), 0, logicalW_ - 1);
+    ly = std::clamp(static_cast<int>(fy), 0, logicalH_ - 1);
+}
+
+void Renderer::mapPhysicalToLogical(int px, int py, int& lx, int& ly) const {
+    int physW = kScreenW;
+    int physH = kScreenH;
+    if (window_) {
+        SDL_GetWindowSize(window_, &physW, &physH);
+    }
+    float nx = (physW > 0) ? (static_cast<float>(px) / static_cast<float>(physW)) : 0.0f;
+    float ny = (physH > 0) ? (static_cast<float>(py) / static_cast<float>(physH)) : 0.0f;
+    mapNormalizedToLogical(nx, ny, lx, ly);
 }
 
 void Renderer::beginFrame(Color bg) {
@@ -139,19 +152,28 @@ void Renderer::endFrame(float softwareDimmer, float warmFilter) {
     }
 
     SDL_SetRenderTarget(renderer_, nullptr);
+    SDL_RenderSetViewport(renderer_, nullptr);
+    SDL_RenderSetClipRect(renderer_, nullptr);
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
 
+    int physW = kScreenW;
+    int physH = kScreenH;
+    SDL_GetRendererOutputSize(renderer_, &physW, &physH);
+
     if (rotation_ == 0) {
-        SDL_RenderCopy(renderer_, target_, nullptr, nullptr);
+        SDL_Rect dst {0, 0, physW, physH};
+        SDL_RenderCopy(renderer_, target_, nullptr, &dst);
     } else {
+        // Fit rotated portrait texture (9:16) edge-to-edge across the entire physical 16:9 output
         SDL_Rect dst {
-            (kScreenW - logicalW_) / 2,
-            (kScreenH - logicalH_) / 2,
-            logicalW_,
-            logicalH_
+            (physW - physH) / 2,
+            (physH - physW) / 2,
+            physH,
+            physW
         };
-        SDL_RenderCopyEx(renderer_, target_, nullptr, &dst, static_cast<double>(rotation_), nullptr, SDL_FLIP_NONE);
+        SDL_Point center { dst.w / 2, dst.h / 2 };
+        SDL_RenderCopyEx(renderer_, target_, nullptr, &dst, static_cast<double>(rotation_), &center, SDL_FLIP_NONE);
     }
     SDL_RenderPresent(renderer_);
 }

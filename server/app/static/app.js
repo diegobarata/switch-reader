@@ -153,6 +153,7 @@
       const resp = await fetch("/api/v1/health");
       if (!resp.ok) throw new Error("offline");
       const data = await resp.json();
+      $("appVersion").textContent = `v${data.version}`;
       badge.textContent = "Servidor online";
       badge.className = "status-badge ok";
       if (data.lan_url) {

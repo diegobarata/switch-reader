@@ -216,7 +216,7 @@ void LibraryView::render(Renderer& r) {
     // Header bar
     r.fillRect({0, 0, W, headerH}, th.surface);
     r.drawLine(0, headerH, W, headerH, th.border);
-    atlas.drawText("Switch Reader 2.0", FontStyle::SansBold, 22, 24, 42, th.text);
+    atlas.drawText("Switch Reader " SR_VERSION, FontStyle::SansBold, 20, 24, 42, th.text);
 
     // Tabs (second row in portrait so nothing overlaps at 720px width)
     SDL_Rect tabLocal = portrait ? SDL_Rect{24, 66, (W - 60) / 2, 38} : SDL_Rect{248, 16, 175, 36};
@@ -301,6 +301,14 @@ void LibraryView::render(Renderer& r) {
             atlas.drawTextClipped(formatSize(b.fileSize), FontStyle::SansRegular, 13, tx, card.y + 70, tw, th.muted);
             if (b.chapterCount > 0) {
                 atlas.drawTextClipped(std::to_string(b.chapterCount) + " cap.", FontStyle::SansRegular, 13, tx, card.y + 92, tw, th.muted);
+            }
+
+            if (b.isDownloaded || b.readingTimeMs > 0) {
+                const uint64_t minutes = b.readingTimeMs / 60000;
+                const std::string time = std::to_string(minutes / 60) + " h " +
+                    (minutes % 60 < 10 ? "0" : "") + std::to_string(minutes % 60) + " min";
+                atlas.drawTextClipped("Leitura", FontStyle::SansRegular, 13, tx, card.y + 118, tw, th.muted);
+                atlas.drawTextClipped(time, FontStyle::SansBold, 15, tx, card.y + 138, tw, th.text);
             }
 
             // Progress bar

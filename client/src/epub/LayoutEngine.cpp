@@ -83,6 +83,7 @@ std::vector<LaidOutPage> paginateChapter(
             if (y + lineStep > bottomY && (y > topY)) {
                 advanceColumn();
             }
+            current.lineStarts.push_back({colX, y + ascent});
             for (auto& wb : lineBuf) {
                 wb.rect.x += colX + indentX;
                 wb.rect.y = y;

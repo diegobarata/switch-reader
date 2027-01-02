@@ -39,7 +39,8 @@ json bookToJson(const BookRecord& b) {
         {"percent", b.percent},
         {"progress_updated_at", b.progressUpdatedAt},
         {"dirty_progress", b.dirtyProgress},
-        {"last_opened_at", b.lastOpenedAt}
+        {"last_opened_at", b.lastOpenedAt},
+        {"reading_time_ms", b.readingTimeMs}
     };
 }
 
@@ -63,6 +64,7 @@ BookRecord bookFromJson(const json& j) {
     b.progressUpdatedAt = j.value("progress_updated_at", "");
     b.dirtyProgress = j.value("dirty_progress", false);
     b.lastOpenedAt = j.value("last_opened_at", "");
+    b.readingTimeMs = j.value("reading_time_ms", uint64_t{0});
     return b;
 }
 
@@ -302,15 +304,24 @@ std::vector<BookRecord> Database::listBooks(bool downloadedOnly) const {
     return result;
 }
 
-bool Database::saveProgress(const std::string& bookId, int chapterIdx, uint32_t charOffset, float percent, const std::string& updatedAt, bool dirty) {
+bool Database::saveProgress(const BookRecord& book) {
+    auto it = books_.find(book.id);
+    if (it == books_.end()) return false;
+    auto& current = it->second;
+    current.chapterIdx = book.chapterIdx;
+    current.charOffset = book.charOffset;
+    current.percent = book.percent;
+    current.progressUpdatedAt = book.progressUpdatedAt;
+    current.dirtyProgress = book.dirtyProgress;
+    current.lastOpenedAt = book.progressUpdatedAt;
+    current.readingTimeMs = book.readingTimeMs;
+    return flush();
+}
+
+bool Database::saveReadingTime(const std::string& bookId, uint64_t readingTimeMs) {
     auto it = books_.find(bookId);
     if (it == books_.end()) return false;
-    it->second.chapterIdx = chapterIdx;
-    it->second.charOffset = charOffset;
-    it->second.percent = percent;
-    it->second.progressUpdatedAt = updatedAt;
-    it->second.dirtyProgress = dirty;
-    it->second.lastOpenedAt = updatedAt;
+    it->second.readingTimeMs = readingTimeMs;
     return flush();
 }
 

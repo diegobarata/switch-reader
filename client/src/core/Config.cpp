@@ -55,6 +55,7 @@ bool AppConfig::load(const std::string& path) {
             rotation = (r == 90 || r == 270) ? r : 0;
         }
         if (j.contains("show_hud_footer")) showHudFooter = j["show_hud_footer"].get<bool>();
+        showLineNumbers = j.value("show_line_numbers", false);
         if (j.contains("brightness")) brightness = std::clamp(j["brightness"].get<float>(), 0.0f, 1.0f);
         if (j.contains("auto_brightness")) autoBrightness = j["auto_brightness"].get<bool>();
         if (j.contains("software_dimmer")) softwareDimmer = std::clamp(j["software_dimmer"].get<float>(), 0.0f, 0.65f);
@@ -80,6 +81,7 @@ bool AppConfig::save(const std::string& path) const {
         {"two_columns", twoColumns},
         {"rotation", rotation},
         {"show_hud_footer", showHudFooter},
+        {"show_line_numbers", showLineNumbers},
         {"brightness", brightness},
         {"auto_brightness", autoBrightness},
         {"software_dimmer", softwareDimmer},

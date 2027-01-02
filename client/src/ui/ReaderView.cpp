@@ -29,8 +29,10 @@ bool ReaderView::openBook(const BookRecord& book, Renderer& r) {
     while (!backStack_.empty()) backStack_.pop();
 
     int startChap = std::clamp(book.chapterIdx, 0, std::max(0, epub_.chapterCount() - 1));
+    unsavedReadingMs_ = 0;
     loadChapter(startChap, book.charOffset, r);
     if (!book_.isLocalOnly) api_.enqueueSyncHighlights(book_.id, db_.listPendingHighlights(book_.id));
+    lastTickMs_ = SDL_GetTicks();
     return true;
 }
 
@@ -104,7 +106,7 @@ void ReaderView::persistProgress() {
     book_.percent = pct;
     book_.progressUpdatedAt = Database::utcNowIso();
     book_.dirtyProgress = true;
-    db_.saveProgress(book_.id, book_.chapterIdx, cp, pct, book_.progressUpdatedAt, true);
+    if (db_.saveProgress(book_)) unsavedReadingMs_ = 0;
 }
 
 void ReaderView::applyPaperMode(PaperMode mode) {
@@ -446,7 +448,21 @@ void ReaderView::onTouchUp(int lx, int ly, Renderer& r) {
     }
 }
 
-void ReaderView::onTick(uint32_t nowMs, Renderer&) {
+void ReaderView::onTick(uint32_t nowMs, bool active) {
+    const uint32_t elapsed = nowMs - lastTickMs_;
+    lastTickMs_ = nowMs;
+    // A suspended app can resume without receiving any intermediate ticks.
+    const bool reading = active && !hudVisible_ && elapsed < 2000 &&
+                         !pages_.empty() && !pages_[pageIdx_].words.empty();
+    if (reading) {
+        book_.readingTimeMs += elapsed;
+        unsavedReadingMs_ += elapsed;
+    }
+    // Time alone must not change the progress timestamp used by sync.
+    if (unsavedReadingMs_ >= 60000 || (!reading && unsavedReadingMs_ > 0)) {
+        if (db_.saveReadingTime(book_.id, book_.readingTimeMs)) unsavedReadingMs_ = 0;
+    }
+
     if (touchActive_ && !brightnessDrag_ && !longPressFired_ && !hudVisible_) {
         int dist = std::abs(touchCurX_ - touchStartX_) + std::abs(touchCurY_ - touchStartY_);
         if (dist < 24 && (nowMs - touchDownMs_) >= 350) {
@@ -508,6 +524,16 @@ void ReaderView::render(Renderer& r) {
     } else if (cursorMode_ && cursorWordIdx_ >= 0 && cursorWordIdx_ < static_cast<int>(page.words.size())) {
         const auto& wr = page.words[static_cast<size_t>(cursorWordIdx_)].rect;
         r.drawRect({wr.x - 3, wr.y, wr.w + 6, wr.h}, th.accent);
+    }
+
+    if (config_.showLineNumbers) {
+        constexpr int size = 12;
+        int lineNumber = 1;
+        for (const auto& start : page.lineStarts) {
+            const std::string label = std::to_string(lineNumber++);
+            const int width = atlas.measureText(label, FontStyle::SansRegular, size);
+            atlas.drawText(label, FontStyle::SansRegular, size, start.x - width - 6, start.y, th.muted);
+        }
     }
 
     // 4. Draw text glyphs with calibrated optical ink contrast
@@ -698,7 +724,7 @@ void ReaderView::render(Renderer& r) {
 
         // Panel: Typography (Aa)
         if (panel_ == HudPanel::Typography) {
-            SDL_Rect p {W - 392, 72, 376, 366};
+            SDL_Rect p {W - 392, 72, 376, 410};
             r.fillRect(p, th.surface);
             r.drawRect(p, th.border);
             atlas.drawText("Tipografia & Temas", FontStyle::SansBold, 17, p.x + 18, p.y + 32, th.text);
@@ -750,6 +776,15 @@ void ReaderView::render(Renderer& r) {
             atlas.drawTextClipped(config_.showHudFooter ? "Rodapé discreto: Ligado" : "Rodapé discreto: Oculto (Imersivo)",
                                   FontStyle::SansRegular, 14, ftBtn.x + 16, ftBtn.y + 8, ftBtn.w - 20, th.text);
             hitBoxes_.push_back({ftBtn, [this]() { config_.showHudFooter = !config_.showHudFooter; config_.save(platform_.dataDir() + "config.json"); }});
+
+            SDL_Rect lineBtn {p.x + 18, p.y + 358, 336, 34};
+            r.fillRect(lineBtn, th.surfaceAlt);
+            atlas.drawTextClipped(config_.showLineNumbers ? "Números de linha: Visíveis" : "Números de linha: Ocultos",
+                                  FontStyle::SansRegular, 14, lineBtn.x + 16, lineBtn.y + 8, lineBtn.w - 20, th.text);
+            hitBoxes_.push_back({lineBtn, [this]() {
+                config_.showLineNumbers = !config_.showLineNumbers;
+                config_.save(platform_.dataDir() + "config.json");
+            }});
         }
 
         // Panel: Light Control (Hardware lbl + Software Dimmer + Blue-Light + Contrast)

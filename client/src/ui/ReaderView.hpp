@@ -32,7 +32,7 @@ public:
     void onTouchDown(int lx, int ly);
     void onTouchMove(int lx, int ly, Renderer& r);
     void onTouchUp(int lx, int ly, Renderer& r);
-    void onTick(uint32_t nowMs, Renderer& r);
+    void onTick(uint32_t nowMs, bool active);
 
     void render(Renderer& r);
     void refreshHighlights(const std::string& bookId);
@@ -81,6 +81,8 @@ private:
     std::vector<HighlightRecord> chapterHighlights_;
     int selectedHighlight_ = 0;
     int pageIdx_ = 0;
+    uint32_t lastTickMs_ = 0;
+    uint32_t unsavedReadingMs_ = 0;
 
     bool hudVisible_ = false;
     HudPanel panel_ = HudPanel::None;

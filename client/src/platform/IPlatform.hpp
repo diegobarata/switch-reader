@@ -12,6 +12,7 @@ public:
     virtual bool init() = 0;
     virtual void shutdown() = 0;
     virtual bool shouldQuit() const = 0;
+    virtual bool hasFocus() const = 0;
 
     // Directories always end with '/'
     virtual std::string dataDir() const = 0;

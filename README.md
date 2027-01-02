@@ -1,12 +1,12 @@
-# Switch Reader v2.0 — Leitor Estilo Kindle para Nintendo Switch OLED
+# Switch Reader v2.1.0 — Leitor Estilo Kindle para Nintendo Switch OLED
 
-O **Switch Reader v2.0** transforma um **Nintendo Switch desbloqueado** (com calibração especial para o **Switch OLED**) em um leitor digital completo estilo **Kindle Paperwhite / Oasis**, integrado a um servidor próprio controlado por você (com painel web de envio de `.epub` e conversor **PDF / MOBI / AZW3 → EPUB**).
+O **Switch Reader v2.1.0** transforma um **Nintendo Switch desbloqueado** (com calibração especial para o **Switch OLED**) em um leitor digital completo estilo **Kindle Paperwhite / Oasis**, integrado a um servidor próprio controlado por você (com painel web de envio de `.epub` e conversor **PDF / MOBI / AZW3 → EPUB**).
 
 ---
 
 ## Sumário
 
-1. [Principais Funcionalidades (v2.0)](#1-principais-funcionalidades-v20)
+1. [Principais Funcionalidades (v2.1.0)](#1-principais-funcionalidades-v210)
 2. [Modo Papel 2.0 (Papel Dia, Papel Noite e Ajuste Manual)](#2-modo-papel-20-papel-dia-papel-noite-e-ajuste-manual)
 3. [Requisitos e Compatibilidade](#3-requisitos-e-compatibilidade)
 4. [Como Instalar no Nintendo Switch (via MTP / DBI)](#4-como-instalar-no-nintendo-switch-via-mtp--dbi)
@@ -17,8 +17,10 @@ O **Switch Reader v2.0** transforma um **Nintendo Switch desbloqueado** (com cal
 
 ---
 
-## 1. Principais Funcionalidades (v2.0)
+## 1. Principais Funcionalidades (v2.1.0)
 
+- **Numeração de linhas:** ative em **Configurar → Números de linha** ou no menu **Aa** durante a leitura. Os números aparecem na margem esquerda e recomeçam em 1 a cada tela. Em duas colunas, a contagem continua na coluna da direita.
+- **Tempo de leitura:** cada cartão em **Meus Livros** mostra o tempo acumulado no Switch em horas e minutos. A contagem começa a partir da atualização e pausa nos menus, em segundo plano e ao atingir o tempo de inatividade configurado.
 - **Modo Papel 2.0 (E-Ink Simulation):** modos **Papel Dia** e **Papel Noite** com calibração automática de folha fosca, textura orgânica de fibra de papel, contraste óptico da tinta, potência da iluminação (`lbl`), dimmer noturno e filtro de luz azul — mantendo **100% dos controles manuais liberados** para ajuste fino a qualquer momento.
 - **6 Paletas Calibradas para OLED e Papel:** *Papel Dia*, *Papel Noite*, *OLED Carvão (Anti-Smear)*, *OLED Preto Puro (`#000000`)*, *Noturno Âmbar* e *Sépia Clássico*.
 - **Rotação em Tela Cheia (`0°`, `90°` e `270°`):** leia na horizontal (1 ou 2 colunas estilo livro aberto) ou segure o Switch OLED **em pé na vertical como um Kindle**, preenchendo 100% da tela de borda a borda com toque remapeado automaticamente.
@@ -71,7 +73,7 @@ Na tela de leitura, toque no centro da tela (ou aperte **`Y`**) e abra o botão 
    ```text
    switch/switch-reader/switch-reader.nro
    ```
-5. Para **atualizar** de uma versão anterior para a **v2.0**, basta substituir apenas o `switch-reader.nro` (seus livros, grifos, progresso e `config.json` são mantidos).
+5. Para **atualizar** de uma versão anterior para a **v2.1.0**, basta substituir apenas o `switch-reader.nro` (seus livros, grifos, progresso e `config.json` são mantidos).
 6. Pressione **`X`** ou **`B`** no DBI para encerrar o MTP. O **Switch Reader** já estará disponível no Homebrew Menu.
 
 ---
@@ -161,7 +163,7 @@ python -m venv .venv
 
 ```text
 sdmc:/switch/switch-reader/
-├── switch-reader.nro       # Aplicativo principal (v2.0)
+├── switch-reader.nro       # Aplicativo principal (v2.1.0)
 ├── config.json             # Preferências salvas (URL, senha, Modo Papel, fonte, brilho, rotação)
 ├── books/                  # Livros .epub baixados ou copiados manualmente via USB
 ├── cache/

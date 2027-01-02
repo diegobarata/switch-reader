@@ -26,6 +26,7 @@ struct BookRecord {
     std::string progressUpdatedAt;
     bool dirtyProgress = false;
     std::string lastOpenedAt;
+    uint64_t readingTimeMs = 0;
 };
 
 struct HighlightRecord {
@@ -66,7 +67,8 @@ public:
     std::vector<BookRecord> listBooks(bool downloadedOnly = false) const;
 
     // Progress
-    bool saveProgress(const std::string& bookId, int chapterIdx, uint32_t charOffset, float percent, const std::string& updatedAt, bool dirty);
+    bool saveProgress(const BookRecord& book);
+    bool saveReadingTime(const std::string& bookId, uint64_t readingTimeMs);
     bool applyRemoteProgress(const std::string& bookId, int chapterIdx, uint32_t charOffset, float percent, const std::string& updatedAt);
     bool markProgressSynced(const std::string& bookId);
 

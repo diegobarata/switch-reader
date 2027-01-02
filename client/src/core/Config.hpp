@@ -31,6 +31,7 @@ struct AppConfig {
     bool twoColumns = false;    // Only applied in landscape (0°)
     int rotation = 0;           // 0, 90, 270
     bool showHudFooter = true;
+    bool showLineNumbers = false;
 
     // Light Control (Hardware + Software)
     float brightness = 0.70f;     // 0.0 .. 1.0

@@ -2,6 +2,7 @@
 
 #include "IPlatform.hpp"
 
+#include <SDL2/SDL.h>
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -24,6 +25,7 @@ public:
 
     void shutdown() override {}
     bool shouldQuit() const override { return false; }
+    bool hasFocus() const override { return SDL_GetKeyboardFocus() != nullptr; }
 
     std::string dataDir() const override { return "./sandbox_sd/"; }
     std::string booksDir() const override { return "./sandbox_sd/books/"; }

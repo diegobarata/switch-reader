@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(switch-reader LANGUAGES C CXX)
+project(switch-reader VERSION 2.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -60,6 +60,7 @@ else()
 endif()
 
 add_executable(switch-reader ${SR_SOURCES})
+target_compile_definitions(switch-reader PRIVATE SR_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(switch-reader PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -124,7 +125,7 @@ if(IS_SWITCH)
     set(ROMFS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/romfs")
 
     add_custom_command(TARGET switch-reader POST_BUILD
-        COMMAND "${DKP_ROOT}/tools/bin/nacptool" --create "Switch Reader" "Diego" "2.0.0" "${NACP_PATH}"
+        COMMAND "${DKP_ROOT}/tools/bin/nacptool" --create "Switch Reader" "Diego" "${PROJECT_VERSION}" "${NACP_PATH}"
         COMMAND "${DKP_ROOT}/tools/bin/elf2nro" "$<TARGET_FILE:switch-reader>" "${NRO_PATH}"
             "--nacp=${NACP_PATH}"
             "--icon=${ICON_PATH}"

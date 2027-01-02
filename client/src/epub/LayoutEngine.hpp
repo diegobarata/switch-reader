@@ -37,6 +37,7 @@ struct RuleLine {
 
 struct LaidOutPage {
     std::vector<WordBox> words;
+    std::vector<SDL_Point> lineStarts; // Column edge and baseline, in reading order
     std::vector<RuleLine> rules;
     uint32_t firstCp = 0;
     uint32_t lastCp = 0;

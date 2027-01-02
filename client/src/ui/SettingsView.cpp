@@ -130,6 +130,12 @@ void SettingsView::render(Renderer& r) {
         config_.save(platform_.dataDir() + "config.json");
     });
 
+    drawRow("Números de linha", config_.showLineNumbers ? "Visíveis na margem esquerda" : "Ocultos",
+            config_.showLineNumbers ? "Ocultar" : "Mostrar", [this]() {
+        config_.showLineNumbers = !config_.showLineNumbers;
+        config_.save(platform_.dataDir() + "config.json");
+    });
+
     char infoBuf[128];
     double freeGb = static_cast<double>(platform_.getFreeSpaceBytes()) / (1024.0 * 1024.0 * 1024.0);
     std::snprintf(infoBuf, sizeof(infoBuf), "Espaço livre SD: %.2f GB  ·  Modo: %s",

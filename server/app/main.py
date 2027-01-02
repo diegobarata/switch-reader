@@ -207,7 +207,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="Switch Reader Server",
-        version="1.0.0",
+        version="2.1.0",
         lifespan=lifespan,
     )
     app.state.settings = settings
@@ -235,7 +235,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "service": "switch-reader-server",
-            "version": "1.0.0",
+            "version": app.version,
             "lan_url": f"http://{lan_ip}:{settings.port}",
             "timestamp": utc_now_iso(),
         }

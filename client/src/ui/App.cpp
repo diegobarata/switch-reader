@@ -334,7 +334,10 @@ void App::run() {
         uint32_t now = SDL_GetTicks();
         handleApiResults();
         updateAutoSleep(now);
-        if (screen_ == Screen::Reader) reader_->onTick(now, renderer_);
+        if (screen_ == Screen::Reader) {
+            const bool idle = config_.autoSleepMinutes > 0 && !sleepDisabledState_;
+            reader_->onTick(now, !idle && platform_->hasFocus());
+        }
 
         const OledTheme& th = getTheme(config_.themeIndex);
         renderer_.beginFrame(th.bg);

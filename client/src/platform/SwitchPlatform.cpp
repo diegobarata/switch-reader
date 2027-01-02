@@ -100,6 +100,10 @@ public:
         return !appletMainLoop();
     }
 
+    bool hasFocus() const override {
+        return appletGetFocusState() == AppletFocusState_InFocus;
+    }
+
     std::string dataDir() const override { return "sdmc:/switch/switch-reader/"; }
     std::string booksDir() const override { return "sdmc:/switch/switch-reader/books/"; }
     std::string coversDir() const override { return "sdmc:/switch/switch-reader/cache/covers/"; }

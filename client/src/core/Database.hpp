@@ -41,6 +41,8 @@ struct HighlightRecord {
     std::string createdAt;
     std::string updatedAt;
     int syncStatus = 1; // 0=synced, 1=pending_push
+
+    bool operator==(const HighlightRecord&) const = default;
 };
 
 class Database {
@@ -70,15 +72,17 @@ public:
 
     // Highlights
     bool upsertHighlight(const HighlightRecord& h);
+    bool applySyncedHighlights(const std::vector<HighlightRecord>& highlights);
     bool softDeleteHighlight(const std::string& uuid, const std::string& updatedAt);
     std::vector<HighlightRecord> listHighlights(const std::string& bookId, int chapterIdx = -1, bool includeDeleted = false) const;
     std::vector<HighlightRecord> listPendingHighlights(const std::string& bookId) const;
-    bool markHighlightsSynced(const std::vector<std::string>& uuids);
 
     static std::string utcNowIso();
     static std::string generateUuid();
 
 private:
+    bool mergeHighlight(const HighlightRecord& highlight);
+
     std::string filePath_;
     bool opened_ = false;
     std::unordered_map<std::string, BookRecord> books_;

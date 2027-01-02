@@ -279,6 +279,23 @@ def test_progress_and_highlights_sync_and_export(client: TestClient):
         },
     )
     assert sync2.status_code == 200
+    stale = client.post(
+        f"/api/v1/books/{book_id}/highlights/sync",
+        headers=_auth(),
+        json={"items": [{
+            "uuid": "hl-2",
+            "chapter_idx": 1,
+            "start_char": 0,
+            "end_char": 20,
+            "color_id": 2,
+            "quote_text": "Trecho para remover",
+            "deleted": False,
+            "updated_at": "2027-01-01T12:05:00Z",
+        }]},
+    )
+    assert stale.status_code == 200
+    assert stale.json()["applied"] == 0
+    assert next(item for item in stale.json()["items"] if item["uuid"] == "hl-2")["deleted"] == 1
     active_hl = client.get(f"/api/v1/books/{book_id}/highlights", headers=_auth()).json()["items"]
     assert len(active_hl) == 1
     assert active_hl[0]["uuid"] == "hl-1"

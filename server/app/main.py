@@ -416,9 +416,13 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
                 created_at = item.created_at or now_iso
                 updated_at = item.updated_at or now_iso
                 existing = conn.execute(
-                    "SELECT updated_at FROM highlights WHERE uuid = ?", (item.uuid,)
+                    "SELECT updated_at, deleted FROM highlights WHERE uuid = ?", (item.uuid,)
                 ).fetchone()
-                if existing is None or parse_iso_utc(updated_at) >= parse_iso_utc(existing["updated_at"]):
+                incoming_time = parse_iso_utc(updated_at)
+                existing_time = parse_iso_utc(existing["updated_at"]) if existing else None
+                if existing_time is None or incoming_time > existing_time or (
+                    incoming_time == existing_time and (item.deleted or not existing["deleted"])
+                ):
                     conn.execute(
                         """
                         INSERT INTO highlights (
